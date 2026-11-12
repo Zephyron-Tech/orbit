@@ -7,7 +7,7 @@ import { createFxRateResolver, FxRateError } from '@orbit-api/lib/providers/fx/r
 import type { ParsedTransaction } from '@orbit-api/lib/parsers/csv/types';
 
 import { recordBalanceCheckpoint, type CheckpointResult } from './checkpoints';
-import { buildOwnAccountIndex, isInternalTransfer, isTrading212Funding } from './internal-transfers';
+import { buildOwnAccountIndex, isInternalTransfer, isBrokerFunding } from './internal-transfers';
 import { resolveCategoryIds, resolveTransactionCategory } from './process-csv';
 
 /**
@@ -222,7 +222,7 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
         data: fresh.map(({ transaction, index, key }) => {
           const internalTransfer =
             isInternalTransfer(transaction.counterAccount, ownAccountIndex) ||
-            isTrading212Funding(transaction.merchant, transaction.description, transaction.amount);
+            isBrokerFunding(transaction.merchant, transaction.description, transaction.amount);
 
           return {
             idempotencyKey: key,

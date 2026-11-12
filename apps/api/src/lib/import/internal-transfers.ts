@@ -61,12 +61,15 @@ export function isInternalTransfer(counterAccount: string | null, ownAccounts: R
   return normalized.length > 0 && ownAccounts.has(normalized);
 }
 
-/** Moneta card/bank transfer description used for broker funding when no counter-account is exported. */
-export function isTrading212Funding(merchant: string | null, description: string | null, amount: string): boolean {
+/**
+ * Moneta card/bank transfer text used for broker funding when no counter-account
+ * is exported: "Trading 212" or "Portu Investice" in the payee text.
+ */
+export function isBrokerFunding(merchant: string | null, description: string | null, amount: string): boolean {
   if (!amount.trim().startsWith('-')) return false;
   const text = `${merchant ?? ''} ${description ?? ''}`
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase();
-  return /TRADING\s*212/.test(text);
+  return /TRADING\s*212|PORTU\s*INVESTICE/.test(text);
 }

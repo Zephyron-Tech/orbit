@@ -1,6 +1,7 @@
 import type { Provider } from '@orbit-api/lib/generated/prisma/enums';
 
 import { parseMonetaCsv } from './moneta';
+import { parsePortuCsv } from './portu';
 import type { CsvParser } from './types';
 
 /**
@@ -9,6 +10,7 @@ import type { CsvParser } from './types';
  */
 export const CSV_PARSERS: Partial<Record<Provider, CsvParser>> = {
   MONETA: parseMonetaCsv,
+  PORTU: parsePortuCsv,
 };
 
 export function getCsvParser(provider: Provider): CsvParser {
