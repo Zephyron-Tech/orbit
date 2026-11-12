@@ -18,6 +18,11 @@ export interface ParsedTransaction {
   counterAccount: string | null;
   /** Category name as supplied by the bank, before mapping to a Category row. */
   sourceCategory: string | null;
+  /**
+   * Set by a parser that already knows the row moves money between our own
+   * accounts (a broker deposit). Left unset, the importer decides on its own.
+   */
+  kind?: 'PENDING_TRANSFER';
   /** The complete source row, stored for replay and debugging. */
   raw: Record<string, string>;
 }
@@ -38,6 +43,12 @@ export interface CsvParseResult {
   sourceCardLast4: string | null;
   transactions: ParsedTransaction[];
   failures: ParseFailure[];
+  /**
+   * Rows that were understood but deliberately not imported (e.g. a broker's
+   * trades and currency conversions, which move no money in or out of the
+   * household). Counted, never silently lost.
+   */
+  ignoredCount?: number;
 }
 
 /**

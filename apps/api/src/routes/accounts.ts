@@ -12,7 +12,7 @@ import type { AuthEnv } from '@orbit-api/middleware/auth';
 import { requireAuth } from '@orbit-api/middleware/auth';
 
 const ACCOUNT_TYPES = ['CHECKING', 'SAVINGS', 'INVESTMENT', 'CREDIT'] as const;
-const PROVIDERS = ['MONETA', 'REVOLUT', 'TRADING212', 'MANUAL'] as const;
+const PROVIDERS = ['MONETA', 'REVOLUT', 'TRADING212', 'PORTU', 'MANUAL'] as const;
 const decimalString = z
   .string()
   .trim()

@@ -54,7 +54,7 @@ export async function toActionResult(call: () => Promise<Response>, fallbackErro
 // ---------------------------------------------------------------------------
 
 export type AccountType = 'CHECKING' | 'SAVINGS' | 'INVESTMENT' | 'CREDIT';
-export type AccountProvider = 'MONETA' | 'REVOLUT' | 'TRADING212' | 'MANUAL';
+export type AccountProvider = 'MONETA' | 'REVOLUT' | 'TRADING212' | 'PORTU' | 'MANUAL';
 
 export interface AccountInput {
   name: string;
@@ -435,6 +435,10 @@ export async function refreshPortfolioViaApi(): Promise<RefreshPortfolioResult> 
   } catch {
     return { ok: false, error: 'Spojení se synchronizací selhalo. Zkontrolujte připojení a zkuste to znovu.' };
   }
+}
+
+export function recordPortfolioValueViaApi(input: { accountId: string; day: string; value: string }): Promise<ApiActionResult> {
+  return toActionResult(() => apiClient().portfolio.value.$post({ json: input }), 'Hodnotu se nepodařilo uložit');
 }
 
 // ---------------------------------------------------------------------------

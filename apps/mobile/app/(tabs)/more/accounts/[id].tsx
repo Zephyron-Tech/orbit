@@ -70,6 +70,7 @@ const PROVIDER_OPTIONS: { value: AccountProvider; label: string }[] = [
   { value: 'MONETA', label: 'Moneta' },
   { value: 'REVOLUT', label: 'Revolut' },
   { value: 'TRADING212', label: 'Trading 212' },
+  { value: 'PORTU', label: 'Portu' },
   { value: 'MANUAL', label: 'Ruční evidence' },
 ];
 

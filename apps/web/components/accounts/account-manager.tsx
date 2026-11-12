@@ -45,6 +45,7 @@ const PROVIDER_LABELS: Record<AccountInput['provider'], string> = {
   MONETA: 'Moneta',
   REVOLUT: 'Revolut',
   TRADING212: 'Trading 212',
+  PORTU: 'Portu',
   MANUAL: 'Ruční evidence',
 };
 
@@ -700,6 +701,12 @@ function accountIdentifierCopy(provider: AccountInput['provider']): {
         placeholder: 'Volitelné',
         helper: 'Volitelné označení pro rozlišení účtu. Synchronizace Trading 212 používá propojení přes API.',
       };
+    case 'PORTU':
+      return {
+        label: 'Identifikátor účtu',
+        placeholder: 'Volitelné',
+        helper: 'Volitelné označení pro rozlišení účtu. Portu nemá API, vklady se importují z CSV a hodnotu portfolia zadáváte ručně.',
+      };
     case 'REVOLUT':
       return {
         label: 'Identifikátor účtu',
@@ -721,6 +728,8 @@ function providerCopy(provider: AccountInput['provider']): string {
       return 'Podporuje import CSV a XML výpisů Moneta.';
     case 'TRADING212':
       return 'Investiční data se synchronizují přes Trading 212 API.';
+    case 'PORTU':
+      return 'Vklady a výběry se importují z CSV exportu Portu, hodnotu portfolia zadáte ručně na záložce Portfolio.';
     case 'REVOLUT':
       return 'Účet lze evidovat, import výpisů Revolut ale není podporován.';
     case 'MANUAL':

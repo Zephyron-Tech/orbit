@@ -30,6 +30,7 @@ enum Provider {
   MONETA
   REVOLUT
   TRADING212
+  PORTU
   MANUAL
 }
 

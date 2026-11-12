@@ -26,7 +26,7 @@ export const netWorth = new Hono<AuthEnv>()
         orderBy: { date: 'desc' },
       }),
       prisma.importBatch.findFirst({
-        where: { status: 'COMPLETED', account: { provider: { not: 'TRADING212' } }, periodFrom: { not: null } },
+        where: { status: 'COMPLETED', account: { provider: { notIn: ['TRADING212', 'PORTU'] } }, periodFrom: { not: null } },
         orderBy: { periodFrom: 'asc' },
         select: { periodFrom: true },
       }),

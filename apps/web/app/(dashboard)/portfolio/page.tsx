@@ -10,7 +10,8 @@ import { Metric } from '@/components/ui/metric';
 import { MoneyValue } from '@/components/ui/money-value';
 import { PageHeader, PageShell, SectionHeader } from '@/components/ui/page-container';
 import { StatusNotice } from '@/components/ui/status';
-import { apiClient } from '@/lib/api-client';
+import { PortuValueForm } from '@/components/portfolio/portu-value-form';
+import { apiBaseUrl } from '@/lib/api-client';
 import { accountSummarySchema, positionsSchema } from '@/lib/providers/trading212/schemas';
 
 interface ApiSnapshot {
@@ -24,6 +25,13 @@ interface ApiSnapshot {
   cashBalance: string | null;
   capturedAt: string;
   updatedAt: string;
+}
+
+interface ApiPortfolio {
+  accounts: { id: string; name: string; provider: string; currency: string }[];
+  selectedAccountId: string | null;
+  summary: { totalCzk: string; accounts: { accountId: string; name: string; valueCzk: string | null; asOf: string | null }[] } | null;
+  snapshots: ApiSnapshot[];
 }
 
 export const dynamic = 'force-dynamic';
@@ -63,6 +71,31 @@ function parseSnapshot(rawData: unknown): ParsedSnapshot {
   };
 }
 
+function AccountSwitcher({
+  accounts,
+  selectedId,
+}: {
+  accounts: ApiPortfolio['accounts'];
+  selectedId: string | null;
+}): React.JSX.Element {
+  return (
+    <nav aria-label="Investiční účty" className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line bg-surface-subtle p-1">
+      {accounts.map((account) => (
+        <Link
+          key={account.id}
+          href={`/portfolio?account=${account.id}`}
+          aria-current={account.id === selectedId ? 'page' : undefined}
+          className={`min-h-9 shrink-0 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+            account.id === selectedId ? 'bg-[var(--surface-raised)] text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+          }`}
+        >
+          {account.name}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 function moneyFormatter(currency: string, precise = false): Intl.NumberFormat {
   return new Intl.NumberFormat('cs-CZ', {
     style: 'currency',
@@ -75,11 +108,30 @@ function moneyFormatter(currency: string, precise = false): Intl.NumberFormat {
 const PERCENT = new Intl.NumberFormat('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const QUANTITY = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 4 });
 
-export default async function PortfolioPage(): Promise<React.JSX.Element> {
+export default async function PortfolioPage({ searchParams }: { searchParams: Promise<{ account?: string }> }): Promise<React.JSX.Element> {
+  const params = await searchParams;
   const cookieHeader = (await headers()).get('cookie') ?? undefined;
-  const response = await apiClient(cookieHeader).portfolio.$get();
-  const { snapshots } = (await response.json()) as { snapshots: ApiSnapshot[] };
+  const query = params.account ? `?accountId=${encodeURIComponent(params.account)}` : '';
+  const response = await fetch(`${apiBaseUrl()}/portfolio${query}`, {
+    cache: 'no-store',
+    headers: cookieHeader ? { cookie: cookieHeader } : {},
+  });
+  const { accounts, selectedAccountId, summary, snapshots } = (await response.json()) as ApiPortfolio;
   const snapshot = snapshots.at(-1);
+  const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null;
+  const isPortu = selectedAccount?.provider === 'PORTU';
+
+  const switcher = accounts.length > 1 ? <AccountSwitcher accounts={accounts} selectedId={selectedAccountId} /> : null;
+
+  if (!snapshot && selectedAccount && isPortu) {
+    return (
+      <PageShell width="narrow">
+        <PageHeader title="Portfolio" description={`${selectedAccount.name} · hodnotu zadáváte ručně z aplikace Portu.`} />
+        {switcher}
+        <PortuValueForm accountId={selectedAccount.id} currency={selectedAccount.currency} />
+      </PageShell>
+    );
+  }
 
   if (!snapshot) {
     return (
@@ -93,6 +145,7 @@ export default async function PortfolioPage(): Promise<React.JSX.Element> {
             </div>
           }
         />
+        {switcher}
 
         <StatusNotice
           tone="info"
@@ -150,13 +203,20 @@ export default async function PortfolioPage(): Promise<React.JSX.Element> {
           </span>
         }
         actions={
-          <div className="w-[calc(100vw-2rem)] sm:w-auto">
-            <RefreshPortfolioButton capturedAt={snapshot.capturedAt} />
-          </div>
+          isPortu ? null : (
+            <div className="w-[calc(100vw-2rem)] sm:w-auto">
+              <RefreshPortfolioButton capturedAt={snapshot.capturedAt} />
+            </div>
+          )
         }
       />
 
-      {integrityIssues.length > 0 ? (
+      {switcher}
+      {summary && accounts.length > 1 ? (
+        <Metric label="Celkem napříč platformami" value={moneyFormatter('CZK').format(Number(summary.totalCzk))} detail="Poslední známá hodnota každého účtu v Kč" sensitive />
+      ) : null}
+
+      {!isPortu && integrityIssues.length > 0 ? (
         <StatusNotice tone="danger" title="Uložený snímek má porušenou integritu">
           <span className="inline-flex items-start gap-2">
             <WarningCircle aria-hidden className="mt-0.5 shrink-0 text-critical" size={18} />
@@ -181,17 +241,23 @@ export default async function PortfolioPage(): Promise<React.JSX.Element> {
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className={`inline-flex items-center gap-1 ${pnlTone === 'critical' ? 'text-critical' : pnlTone === 'positive' ? 'text-positive' : ''}`}>
                 {unrealized < 0 ? <TrendDown aria-hidden size={16} /> : <TrendUp aria-hidden size={16} />}
-                <MoneyValue>{moneyPrecise.format(unrealized)}</MoneyValue> zatím neprodaný zisk / ztráta ({PERCENT.format(changePercent)} %)
+                <MoneyValue>{moneyPrecise.format(unrealized)}</MoneyValue> {isPortu ? 'zisk / ztráta oproti vkladům' : 'zatím neprodaný zisk / ztráta'} ({PERCENT.format(changePercent)} %)
               </span>
-              <span>Pořizovací cena pozic <MoneyValue>{money.format(cost)}</MoneyValue></span>
+              {isPortu ? null : <span>Pořizovací cena pozic <MoneyValue>{money.format(cost)}</MoneyValue></span>}
             </span>
           }
           tone={pnlTone}
           featured
           sensitive
         />
-        <Metric label="Hodnota otevřených pozic" value={money.format(invested)} detail={`Nativní měna ${currency}`} sensitive />
-        <Metric label="Hotovost" value={money.format(snapshot.cashBalance ? Number(snapshot.cashBalance) : 0)} detail="Mimo otevřené pozice" sensitive />
+        {isPortu ? (
+          <Metric label="Vloženo celkem" value={money.format(cost)} detail="Vklady minus výběry z importu CSV" sensitive />
+        ) : (
+          <>
+            <Metric label="Hodnota otevřených pozic" value={money.format(invested)} detail={`Nativní měna ${currency}`} sensitive />
+            <Metric label="Hotovost" value={money.format(snapshot.cashBalance ? Number(snapshot.cashBalance) : 0)} detail="Mimo otevřené pozice" sensitive />
+          </>
+        )}
       </section>
 
       {balanceCzk !== null && currency !== 'CZK' ? (
@@ -208,6 +274,9 @@ export default async function PortfolioPage(): Promise<React.JSX.Element> {
         <PortfolioHistoryChart data={history} instruments={instruments} currency={currency} />
       </section>
 
+      {isPortu && selectedAccount ? <PortuValueForm accountId={selectedAccount.id} currency={selectedAccount.currency} /> : null}
+
+      {isPortu ? null : (
       <section className="flex flex-col gap-4" aria-label="Rozložení portfolia">
         <SectionHeader
           title="Rozložení portfolia"
@@ -216,6 +285,7 @@ export default async function PortfolioPage(): Promise<React.JSX.Element> {
         />
         <PortfolioChart positions={positions} currency={currency} />
       </section>
+      )}
 
       {sortedPositions.length > 0 ? (
         <section className="flex flex-col gap-4" aria-label="Otevřené pozice">

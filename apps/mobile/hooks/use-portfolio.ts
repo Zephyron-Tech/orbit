@@ -20,10 +20,28 @@ async function unwrap<T>(response: JsonLikeResponse, fallbackError: string): Pro
   return response.json() as Promise<T>;
 }
 
-export function usePortfolio() {
+export function usePortfolio(accountId: string | null) {
   return useQuery({
-    queryKey: PORTFOLIO_KEY,
-    queryFn: () => apiClient.portfolio.$get().then((response) => unwrap<PortfolioResponse>(response, 'Portfolio se nepodařilo načíst')),
+    queryKey: [...PORTFOLIO_KEY, accountId],
+    queryFn: () =>
+      apiClient.portfolio.$get({ query: { accountId: accountId ?? '' } }).then((response) => unwrap<PortfolioResponse>(response, 'Portfolio se nepodařilo načíst')),
+  });
+}
+
+/** Portu has no API: the current portfolio value is typed in by hand. */
+export function useRecordPortfolioValue() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: { accountId: string; day: string; value: string }) =>
+      apiClient.portfolio.value.$post({ json: input }).then((response) => unwrap<{ ok: true }>(response, 'Hodnotu se nepodařilo uložit')),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: PORTFOLIO_KEY }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['net-worth'] }),
+      ]);
+    },
   });
 }
 

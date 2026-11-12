@@ -25,7 +25,7 @@ import { parseMonetaAccountStatement } from '@orbit-api/lib/parsers/pdf/moneta-a
 import { ensurePdfWorkerConfigured } from '@orbit-api/lib/parsers/pdf/pdf-worker';
 
 import { recordBalanceCheckpoint, type CheckpointResult } from './checkpoints';
-import { buildOwnAccountIndex, isInternalTransfer, isTrading212Funding, normalizeAccountNumber } from './internal-transfers';
+import { buildOwnAccountIndex, isInternalTransfer, isBrokerFunding, normalizeAccountNumber } from './internal-transfers';
 import { matchPendingTransfers } from './transfer-sync';
 import { buildRecurringMerchantIndex } from './recurring-matching';
 import { learnRecurringExpenseAliases } from './recurring-alias-worker';
@@ -112,6 +112,8 @@ export interface ImportSummary {
   /** Rows that matched an existing reference-less row and were merged into it (its identity fields overwritten with this row's, since a statement outranks the moneta-sync e-mail guess) instead of inserted — see the cross-format reconciliation comment above the dedup loop. */
   reconciled: number;
   failed: number;
+  /** Rows understood but deliberately not imported (e.g. a broker's trades). */
+  ignored: number;
   periodFrom: string | null;
   periodTo: string | null;
   preview: ImportRowPreview[];
@@ -258,6 +260,7 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
         sourceCardLast4: creditCardResult.sourceCardLast4,
         transactions: creditCardResult.transactions,
         failures: [],
+        ignoredCount: 0,
       }
     : statementResult
       ? {
@@ -266,6 +269,7 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
           sourceCardLast4: null,
           transactions: statementResult.transactions,
           failures: [],
+          ignoredCount: 0,
         }
       : (() => {
           try {
@@ -551,6 +555,7 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
     skipped,
     reconciled: reconciled.length,
     failed: parsed.failures.length,
+    ignored: parsed.ignoredCount ?? 0,
     periodFrom: periodFrom?.toISOString().slice(0, 10) ?? null,
     periodTo: periodTo?.toISOString().slice(0, 10) ?? null,
     preview,
@@ -635,8 +640,9 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
         skipDuplicates: true,
         data: fresh.map(({ transaction, key }) => {
           const internalTransfer =
+            transaction.kind === 'PENDING_TRANSFER' ||
             isInternalTransfer(transaction.counterAccount, ownAccountIndex) ||
-            isTrading212Funding(transaction.merchant, transaction.description, transaction.amount);
+            isBrokerFunding(transaction.merchant, transaction.description, transaction.amount);
           const recurringExpenseId = !internalTransfer && new Prisma.Decimal(transaction.amount).isNegative()
             ? (recurringMerchantIndex.get(normalizeMerchant(transaction.merchant)) ?? null)
             : null;
