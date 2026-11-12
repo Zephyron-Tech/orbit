@@ -158,6 +158,13 @@ is the proof, and only a matched pair is promoted to `INTERNAL_TRANSFER`:
 - A brokerage account's value cannot be derived from transactions — it moves with the market — so it is sampled into `AccountSnapshot`. Snapshots are truncated to the hour, which makes a re-run idempotent.
 - Verify credentials with `npm run t212:check`; it writes nothing and never prints either value.
 
+### Portu
+- **No API.** Portu (Czech ETF platform) exposes nothing programmatic; data comes from two paths: the web export (*Peníze / Peněženka a transakce / Historie / Stáhnout jako CSV*) and a typed-in portfolio value. Never scrape `app.portu.cz` (2FA, fragile, against the terms).
+- `lib/parsers/csv/portu.ts` (header matched exactly, `;`, `DD.MM.YYYY`, Czech amounts). Only `Vklad…` / `Výběr…` rows become transactions, as `PENDING_TRANSFER` (they pair with the Moneta payment via `matchPendingTransfers`; `isBrokerFunding` recognises the "Portu Investice" payee on the Moneta side). `Nákup`/`Prodej`/`Forex` rows move value inside the account and are counted in `ignoredCount`. Any other type fails the row visibly — dividends and fees are not wired until a real export shows their labels.
+- **The export has no transaction id.** `externalId` is `portu:<sha256 of the row>:<ordinal among identical rows>`; a whole-day export always contains every identical row, so an overlapping export reproduces the same keys. Do not weaken this to the attribute fallback.
+- Account value = `AccountSnapshot` (`source: MANUAL`) from `POST /portfolio/value`. Result is **never stored**: `GET /portfolio` derives `unrealizedPnl = value − net deposits up to the snapshot's day` (`lib/finance/investment-result.ts`, pure), so a deposit is not shown as growth and late-imported deposits correct old snapshots. Only for CZK accounts.
+- T212 chart/notification deltas use `unrealizedPnl` for the same reason: a deposit moves the balance, never the result.
+
 ### Environment variables
 `lib/validation/env.ts` exposes `getEnv()`, not a top-level constant. Validation is
 **lazy on purpose**: `next build` imports every route module without a runtime

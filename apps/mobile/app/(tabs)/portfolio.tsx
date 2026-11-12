@@ -8,7 +8,7 @@ import { LineChart } from '../../components/line-chart';
 import { Pressable } from '../../components/pressable';
 import { ListSkeleton, SkeletonCard } from '../../components/skeleton';
 import { TextField } from '../../components/text-field';
-import { usePortfolio, useRefreshPortfolio } from '../../hooks/use-portfolio';
+import { usePortfolio, useRecordPortfolioValue, useRefreshPortfolio } from '../../hooks/use-portfolio';
 import { colors } from '../../lib/colors';
 import { haptics } from '../../lib/haptics';
 import { formatMoney } from '../../lib/format-money';
@@ -69,6 +69,37 @@ function RefreshButton({ pending, onPress }: { pending: boolean; onPress: () => 
   );
 }
 
+function PortuValueForm({
+  pending,
+  error,
+  value,
+  onChange,
+  onSubmit,
+}: {
+  pending: boolean;
+  error: string | null;
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+}): React.JSX.Element {
+  return (
+    <View className="gap-2 rounded-lg border border-line bg-surface p-3">
+      <Text className="font-sans-semibold text-ink">Aktuální hodnota z aplikace Portu</Text>
+      <Text className="text-xs text-ink-muted">Portu nemá API. Výnos se počítá jako hodnota minus vklady, takže vklad sám zisk nezvýší.</Text>
+      <TextField variant="money" placeholder="Hodnota portfolia" value={value} onChangeText={onChange} />
+      {error ? <Text className="text-sm text-critical">{error}</Text> : null}
+      <Pressable
+        onPress={onSubmit}
+        disabled={pending || value.trim() === ''}
+        accessibilityLabel="Uložit hodnotu"
+        className={`items-center rounded-lg bg-accent py-3 ${pending || value.trim() === '' ? 'opacity-60' : 'active:bg-accent-hover'}`}
+      >
+        <Text className="font-sans-medium text-accent-foreground">{pending ? 'Ukládám…' : 'Uložit hodnotu'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function positionMatches(position: PortfolioPosition, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
@@ -76,8 +107,11 @@ function positionMatches(position: PortfolioPosition, query: string): boolean {
 }
 
 export default function PortfolioScreen(): React.JSX.Element {
-  const { data, isPending, isError, error, refetch } = usePortfolio();
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const { data, isPending, isError, error, refetch } = usePortfolio(accountId);
   const refresh = useRefreshPortfolio();
+  const recordValue = useRecordPortfolioValue();
+  const [valueInput, setValueInput] = useState('');
   const [chartPeriod, setChartPeriod] = useState('Vše');
   const [positionQuery, setPositionQuery] = useState('');
   const [sortKey, setSortKey] = useState<PositionSortKey>('value');
@@ -120,6 +154,8 @@ export default function PortfolioScreen(): React.JSX.Element {
   }
 
   const latest = data.snapshots.at(-1) ?? null;
+  const selectedAccount = data.accounts.find((account) => account.id === data.selectedAccountId) ?? null;
+  const isPortu = selectedAccount?.provider === 'PORTU';
   const currency = latest?.currency.trim().toUpperCase() ?? '';
   const parsed = latest ? parseSnapshotRawData(latest.rawData) : null;
   const unrealized = latest?.unrealizedPnl ? Number(latest.unrealizedPnl) : 0;
@@ -165,9 +201,22 @@ export default function PortfolioScreen(): React.JSX.Element {
       contentContainerClassName="gap-4 p-4"
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => void handlePullRefresh()} tintColor={colors.accent} />}
     >
+      {data.accounts.length > 1 ? (
+        <View className="gap-2">
+          <View className="flex-row flex-wrap gap-1.5">
+            {data.accounts.map((account) => (
+              <Chip key={account.id} label={account.name} active={account.id === data.selectedAccountId} onPress={() => setAccountId(account.id)} />
+            ))}
+          </View>
+          {data.summary ? (
+            <Text className="text-sm text-ink-muted">Celkem napříč platformami: {formatMoney(data.summary.totalCzk, 'CZK')}</Text>
+          ) : null}
+        </View>
+      ) : null}
+
       {latest && parsed ? (
         <>
-          {parsed.integrityIssues.length > 0 ? (
+          {!isPortu && parsed.integrityIssues.length > 0 ? (
             <View className="rounded-lg border border-warning/25 bg-warning-soft p-3">
               <Text className="text-sm text-warning">
                 Poskytovatel uložil neplatný {parsed.integrityIssues.join(' a ')}. Základní hodnoty níže pocházejí z databáze, ale podrobnosti nepovažujte za spolehlivé.
@@ -212,11 +261,21 @@ export default function PortfolioScreen(): React.JSX.Element {
             </View>
           </View>
 
-          <RefreshButton pending={refresh.isPending} onPress={() => refresh.mutate()} />
+          {isPortu && selectedAccount ? (
+            <PortuValueForm
+              pending={recordValue.isPending}
+              error={recordValue.isError ? recordValue.error.message : null}
+              value={valueInput}
+              onChange={setValueInput}
+              onSubmit={() => recordValue.mutate({ accountId: selectedAccount.id, day: new Date().toISOString().slice(0, 10), value: valueInput.replace(',', '.') }, { onSuccess: () => setValueInput('') })}
+            />
+          ) : (
+            <RefreshButton pending={refresh.isPending} onPress={() => refresh.mutate()} />
+          )}
 
-          {refresh.isError ? <Text className="text-sm text-critical">{refresh.error instanceof Error ? refresh.error.message : 'Synchronizace selhala'}</Text> : null}
+          {!isPortu && refresh.isError ? <Text className="text-sm text-critical">{refresh.error instanceof Error ? refresh.error.message : 'Synchronizace selhala'}</Text> : null}
 
-          {parsed.positions.length > 0 ? (
+          {!isPortu && parsed.positions.length > 0 ? (
             <View className="gap-2">
               <Text className="font-sans-semibold text-base text-ink">Otevřené pozice ({parsed.positions.length})</Text>
 
@@ -266,6 +325,14 @@ export default function PortfolioScreen(): React.JSX.Element {
             </View>
           ) : null}
         </>
+      ) : isPortu && selectedAccount ? (
+        <PortuValueForm
+          pending={recordValue.isPending}
+          error={recordValue.isError ? recordValue.error.message : null}
+          value={valueInput}
+          onChange={setValueInput}
+          onSubmit={() => recordValue.mutate({ accountId: selectedAccount.id, day: new Date().toISOString().slice(0, 10), value: valueInput.replace(',', '.') }, { onSuccess: () => setValueInput('') })}
+        />
       ) : (
         <>
           <RefreshButton pending={refresh.isPending} onPress={() => refresh.mutate()} />

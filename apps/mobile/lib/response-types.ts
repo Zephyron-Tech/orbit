@@ -421,7 +421,18 @@ export interface PortfolioSnapshot {
   updatedAt: string;
 }
 
+export interface PortfolioAccount {
+  id: string;
+  name: string;
+  provider: AccountProvider;
+  currency: string;
+}
+
 export interface PortfolioResponse {
+  accounts: PortfolioAccount[];
+  selectedAccountId: string | null;
+  /** Latest known value of every investment account, summed in CZK. */
+  summary: { totalCzk: string; accounts: { accountId: string; name: string; valueCzk: string | null; asOf: string | null }[] } | null;
   snapshots: PortfolioSnapshot[];
 }
 
