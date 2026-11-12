@@ -231,7 +231,7 @@ export interface InsurancePolicyInput {
 }
 
 export type AccountType = 'CHECKING' | 'SAVINGS' | 'INVESTMENT' | 'CREDIT';
-export type AccountProvider = 'MONETA' | 'REVOLUT' | 'TRADING212' | 'MANUAL';
+export type AccountProvider = 'MONETA' | 'REVOLUT' | 'TRADING212' | 'PORTU' | 'MANUAL';
 
 export interface AccountCreditDetails {
   limit: string;

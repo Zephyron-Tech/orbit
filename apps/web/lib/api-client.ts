@@ -54,7 +54,7 @@ export async function toActionResult(call: () => Promise<Response>, fallbackErro
 // ---------------------------------------------------------------------------
 
 export type AccountType = 'CHECKING' | 'SAVINGS' | 'INVESTMENT' | 'CREDIT';
-export type AccountProvider = 'MONETA' | 'REVOLUT' | 'TRADING212' | 'MANUAL';
+export type AccountProvider = 'MONETA' | 'REVOLUT' | 'TRADING212' | 'PORTU' | 'MANUAL';
 
 export interface AccountInput {
   name: string;

@@ -25,7 +25,7 @@ import {
   type InvestmentPlanInput,
 } from '@/lib/api-client';
 
-interface Account { id: string; name: string; type: 'CHECKING' | 'SAVINGS' | 'INVESTMENT' | 'CREDIT'; provider: 'MONETA' | 'REVOLUT' | 'TRADING212' | 'MANUAL'; currency: string }
+interface Account { id: string; name: string; type: 'CHECKING' | 'SAVINGS' | 'INVESTMENT' | 'CREDIT'; provider: 'MONETA' | 'REVOLUT' | 'TRADING212' | 'PORTU' | 'MANUAL'; currency: string }
 export interface InvestmentPlanRow extends InvestmentPlanInput { id: string; sourceAccountName: string | null; brokerAccountName: string }
 export interface IncomeSourceRuleRow { id: string; name: string; merchantKey: string; accountId: string | null; accountName: string | null; isActive: boolean }
 

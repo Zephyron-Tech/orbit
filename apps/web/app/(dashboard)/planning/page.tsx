@@ -11,7 +11,7 @@ interface PlanningData {
   settings: { monthlySpendingTarget: string | null; transferHistoryFrom: string | null; hideHistoricalBrokerTransfers: boolean } | null;
   firstBankBatchPeriodFrom: string | null;
   plans: InvestmentPlanRow[];
-  accounts: { id: string; name: string; type: 'CHECKING' | 'SAVINGS' | 'INVESTMENT' | 'CREDIT'; provider: 'MONETA' | 'REVOLUT' | 'TRADING212' | 'MANUAL'; currency: string }[];
+  accounts: { id: string; name: string; type: 'CHECKING' | 'SAVINGS' | 'INVESTMENT' | 'CREDIT'; provider: 'MONETA' | 'REVOLUT' | 'TRADING212' | 'PORTU' | 'MANUAL'; currency: string }[];
   incomeSourceRules: IncomeSourceRuleRow[];
   expenses: RecurringExpenseRow[];
   categories: { id: string; name: string }[];
