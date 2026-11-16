@@ -10,8 +10,8 @@ const ZERO = new Prisma.Decimal(0);
 
 export interface DepositMovement {
   date: Date;
-  /** Signed, CZK: deposit positive, withdrawal negative. */
-  amountCzk: Prisma.Decimal;
+  /** Signed, in the account currency: deposit positive, withdrawal negative. */
+  amount: Prisma.Decimal;
 }
 
 export interface InvestmentResult {
@@ -26,7 +26,7 @@ export interface InvestmentResult {
 export function calculateInvestmentResult(value: Prisma.Decimal, movements: readonly DepositMovement[], asOf: Date): InvestmentResult {
   const netDeposits = movements
     .filter((movement) => movement.date.getTime() <= asOf.getTime())
-    .reduce((sum, movement) => sum.plus(movement.amountCzk), ZERO);
+    .reduce((sum, movement) => sum.plus(movement.amount), ZERO);
   const result = value.minus(netDeposits);
 
   return {
