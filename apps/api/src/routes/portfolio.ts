@@ -69,20 +69,21 @@ export const portfolio = new Hono<AuthEnv>()
     // A brokerage without an API has no provider-reported P/L. Judge each
     // snapshot's value against the cash paid in by then, so a deposit is not
     // shown as growth. Only meaningful while the account is kept in CZK.
+    // Rows in the account's own currency only, so value and deposits are comparable.
     const movements =
-      selected.provider === 'PORTU' && selected.currency === 'CZK'
+      selected.provider === 'PORTU'
         ? (
             await prisma.transaction.findMany({
-              where: { accountId: selected.id, kind: { not: 'SPLIT_PARENT' }, amountCzk: { not: null } },
-              select: { date: true, amountCzk: true },
+              where: { accountId: selected.id, kind: { not: 'SPLIT_PARENT' }, currency: selected.currency },
+              select: { date: true, amount: true },
             })
-          ).flatMap((row) => (row.amountCzk ? [{ date: row.date, amountCzk: row.amountCzk }] : []))
-        : null;
+          ).map((row) => ({ date: row.date, amount: row.amount }))
+        : [];
 
     return c.json({
       ...base,
       snapshots: snapshots.map((snapshot) => {
-        const derived = movements ? calculateInvestmentResult(snapshot.balance, movements, snapshot.capturedAt) : null;
+        const derived = movements.length > 0 ? calculateInvestmentResult(snapshot.balance, movements, snapshot.capturedAt) : null;
 
         return {
           accountName: snapshot.account.name,
@@ -105,13 +106,19 @@ export const portfolio = new Hono<AuthEnv>()
         accountId: z.uuid(),
         day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Neplatné datum'),
         value: z.string().trim().regex(/^\d{1,14}(?:[.,]\d{1,2})?$/, 'Zadejte hodnotu s nejvýše 2 desetinnými místy'),
+        /** Cash paid in so far. Only for hand-kept accounts; Portu derives it from imported deposits. */
+        deposited: z
+          .string()
+          .trim()
+          .regex(/^\d{1,14}(?:[.,]\d{1,2})?$/, 'Zadejte vklady s nejvýše 2 desetinnými místy')
+          .optional(),
       })
       .safeParse(await c.req.json());
     if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Neplatná data' }, 400);
 
     const account = await prisma.account.findUnique({ where: { id: parsed.data.accountId } });
-    if (!account || account.type !== 'INVESTMENT' || account.provider !== 'PORTU') {
-      return c.json({ error: 'Hodnotu lze zadat jen u investičního účtu Portu.' }, 400);
+    if (!account || account.type !== 'INVESTMENT' || (account.provider !== 'PORTU' && account.provider !== 'MANUAL')) {
+      return c.json({ error: 'Hodnotu lze zadat jen u ručně vedeného investičního účtu (Portu nebo Ruční evidence).' }, 400);
     }
 
     const capturedAt = endOfDayUtc(new Date(`${parsed.data.day}T00:00:00.000Z`));
@@ -130,10 +137,16 @@ export const portfolio = new Hono<AuthEnv>()
               return null;
             });
 
+    // A hand-kept account has no imported deposits to judge the value against,
+    // so the typed-in total deposited yields the result at entry time. Portu
+    // derives it on read instead (see GET /).
+    const deposited = account.provider === 'MANUAL' && parsed.data.deposited ? new Prisma.Decimal(parsed.data.deposited.replace(',', '.')) : null;
+    const resultFields = deposited ? { investedValue: balance, unrealizedPnl: balance.minus(deposited) } : {};
+
     await prisma.accountSnapshot.upsert({
       where: { accountId_capturedAt: { accountId: account.id, capturedAt } },
-      update: { balance, balanceCzk, source: 'MANUAL' },
-      create: { accountId: account.id, source: 'MANUAL', capturedAt, currency: account.currency, balance, balanceCzk },
+      update: { balance, balanceCzk, source: 'MANUAL', ...resultFields },
+      create: { accountId: account.id, source: 'MANUAL', capturedAt, currency: account.currency, balance, balanceCzk, ...resultFields },
     });
 
     void rebuildMonthlyNetWorth(new Date(Date.UTC(capturedAt.getUTCFullYear(), capturedAt.getUTCMonth(), 1)), new Date()).catch((error: unknown) =>

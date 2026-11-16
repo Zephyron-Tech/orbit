@@ -74,25 +74,33 @@ function PortuValueForm({
   error,
   value,
   onChange,
+  askDeposited,
+  deposited,
+  onDepositedChange,
   onSubmit,
 }: {
   pending: boolean;
   error: string | null;
   value: string;
   onChange: (value: string) => void;
+  askDeposited: boolean;
+  deposited: string;
+  onDepositedChange: (value: string) => void;
   onSubmit: () => void;
 }): React.JSX.Element {
+  const incomplete = value.trim() === '' || (askDeposited && deposited.trim() === '');
   return (
     <View className="gap-2 rounded-lg border border-line bg-surface p-3">
-      <Text className="font-sans-semibold text-ink">Aktuální hodnota z aplikace Portu</Text>
-      <Text className="text-xs text-ink-muted">Portu nemá API. Výnos se počítá jako hodnota minus vklady, takže vklad sám zisk nezvýší.</Text>
+      <Text className="font-sans-semibold text-ink">Aktuální hodnota z aplikace</Text>
+      <Text className="text-xs text-ink-muted">Účet nemá API. Výnos se počítá jako hodnota minus vklady, takže vklad sám zisk nezvýší.</Text>
       <TextField variant="money" placeholder="Hodnota portfolia" value={value} onChangeText={onChange} />
+      {askDeposited ? <TextField variant="money" placeholder="Vloženo celkem (vklady minus výběry)" value={deposited} onChangeText={onDepositedChange} /> : null}
       {error ? <Text className="text-sm text-critical">{error}</Text> : null}
       <Pressable
         onPress={onSubmit}
-        disabled={pending || value.trim() === ''}
+        disabled={pending || incomplete}
         accessibilityLabel="Uložit hodnotu"
-        className={`items-center rounded-lg bg-accent py-3 ${pending || value.trim() === '' ? 'opacity-60' : 'active:bg-accent-hover'}`}
+        className={`items-center rounded-lg bg-accent py-3 ${pending || incomplete ? 'opacity-60' : 'active:bg-accent-hover'}`}
       >
         <Text className="font-sans-medium text-accent-foreground">{pending ? 'Ukládám…' : 'Uložit hodnotu'}</Text>
       </Pressable>
@@ -112,6 +120,7 @@ export default function PortfolioScreen(): React.JSX.Element {
   const refresh = useRefreshPortfolio();
   const recordValue = useRecordPortfolioValue();
   const [valueInput, setValueInput] = useState('');
+  const [depositedInput, setDepositedInput] = useState('');
   const [chartPeriod, setChartPeriod] = useState('Vše');
   const [positionQuery, setPositionQuery] = useState('');
   const [sortKey, setSortKey] = useState<PositionSortKey>('value');
@@ -155,7 +164,8 @@ export default function PortfolioScreen(): React.JSX.Element {
 
   const latest = data.snapshots.at(-1) ?? null;
   const selectedAccount = data.accounts.find((account) => account.id === data.selectedAccountId) ?? null;
-  const isPortu = selectedAccount?.provider === 'PORTU';
+  const isPortu = selectedAccount?.provider === 'PORTU' || selectedAccount?.provider === 'MANUAL';
+  const askDeposited = selectedAccount?.provider === 'MANUAL';
   const currency = latest?.currency.trim().toUpperCase() ?? '';
   const parsed = latest ? parseSnapshotRawData(latest.rawData) : null;
   const unrealized = latest?.unrealizedPnl ? Number(latest.unrealizedPnl) : 0;
@@ -183,6 +193,23 @@ export default function PortfolioScreen(): React.JSX.Element {
     if (sortKey === 'pnl') return factor * (a.unrealizedProfitLoss - b.unrealizedProfitLoss);
     return factor * (a.value - b.value);
   });
+
+  function submitValue(accountId: string): void {
+    recordValue.mutate(
+      {
+        accountId,
+        day: new Date().toISOString().slice(0, 10),
+        value: valueInput.replace(',', '.'),
+        ...(askDeposited && depositedInput ? { deposited: depositedInput.replace(',', '.') } : {}),
+      },
+      {
+        onSuccess: () => {
+          setValueInput('');
+          setDepositedInput('');
+        },
+      },
+    );
+  }
 
   function handleSortPress(key: PositionSortKey): void {
     haptics.tapLight();
@@ -267,7 +294,10 @@ export default function PortfolioScreen(): React.JSX.Element {
               error={recordValue.isError ? recordValue.error.message : null}
               value={valueInput}
               onChange={setValueInput}
-              onSubmit={() => recordValue.mutate({ accountId: selectedAccount.id, day: new Date().toISOString().slice(0, 10), value: valueInput.replace(',', '.') }, { onSuccess: () => setValueInput('') })}
+              askDeposited={askDeposited}
+              deposited={depositedInput}
+              onDepositedChange={setDepositedInput}
+              onSubmit={() => submitValue(selectedAccount.id)}
             />
           ) : (
             <RefreshButton pending={refresh.isPending} onPress={() => refresh.mutate()} />
@@ -331,7 +361,10 @@ export default function PortfolioScreen(): React.JSX.Element {
           error={recordValue.isError ? recordValue.error.message : null}
           value={valueInput}
           onChange={setValueInput}
-          onSubmit={() => recordValue.mutate({ accountId: selectedAccount.id, day: new Date().toISOString().slice(0, 10), value: valueInput.replace(',', '.') }, { onSuccess: () => setValueInput('') })}
+          askDeposited={askDeposited}
+          deposited={depositedInput}
+          onDepositedChange={setDepositedInput}
+          onSubmit={() => submitValue(selectedAccount.id)}
         />
       ) : (
         <>

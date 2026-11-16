@@ -119,7 +119,9 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const { accounts, selectedAccountId, summary, snapshots } = (await response.json()) as ApiPortfolio;
   const snapshot = snapshots.at(-1);
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null;
-  const isPortu = selectedAccount?.provider === 'PORTU';
+  // Portu and hand-kept accounts have no provider API: no refresh button, no positions, value typed in.
+  const isPortu = selectedAccount?.provider === 'PORTU' || selectedAccount?.provider === 'MANUAL';
+  const askDeposited = selectedAccount?.provider === 'MANUAL';
 
   const switcher = accounts.length > 1 ? <AccountSwitcher accounts={accounts} selectedId={selectedAccountId} /> : null;
 
@@ -128,7 +130,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
       <PageShell width="narrow">
         <PageHeader title="Portfolio" description={`${selectedAccount.name} · hodnotu zadáváte ručně z aplikace Portu.`} />
         {switcher}
-        <PortuValueForm accountId={selectedAccount.id} currency={selectedAccount.currency} />
+        <PortuValueForm accountId={selectedAccount.id} currency={selectedAccount.currency} askDeposited={askDeposited} />
       </PageShell>
     );
   }
@@ -251,7 +253,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
           sensitive
         />
         {isPortu ? (
-          <Metric label="Vloženo celkem" value={money.format(cost)} detail="Vklady minus výběry z importu CSV" sensitive />
+          <Metric label="Vloženo celkem" value={money.format(cost)} detail="Vklady minus výběry" sensitive />
         ) : (
           <>
             <Metric label="Hodnota otevřených pozic" value={money.format(invested)} detail={`Nativní měna ${currency}`} sensitive />
@@ -274,7 +276,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
         <PortfolioHistoryChart data={history} instruments={instruments} currency={currency} />
       </section>
 
-      {isPortu && selectedAccount ? <PortuValueForm accountId={selectedAccount.id} currency={selectedAccount.currency} /> : null}
+      {isPortu && selectedAccount ? <PortuValueForm accountId={selectedAccount.id} currency={selectedAccount.currency} askDeposited={askDeposited} /> : null}
 
       {isPortu ? null : (
       <section className="flex flex-col gap-4" aria-label="Rozložení portfolia">

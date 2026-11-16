@@ -437,7 +437,7 @@ export async function refreshPortfolioViaApi(): Promise<RefreshPortfolioResult> 
   }
 }
 
-export function recordPortfolioValueViaApi(input: { accountId: string; day: string; value: string }): Promise<ApiActionResult> {
+export function recordPortfolioValueViaApi(input: { accountId: string; day: string; value: string; deposited?: string }): Promise<ApiActionResult> {
   return toActionResult(() => apiClient().portfolio.value.$post({ json: input }), 'Hodnotu se nepodařilo uložit');
 }
 

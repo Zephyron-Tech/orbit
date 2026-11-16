@@ -33,7 +33,7 @@ export function useRecordPortfolioValue() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: { accountId: string; day: string; value: string }) =>
+    mutationFn: (input: { accountId: string; day: string; value: string; deposited?: string }) =>
       apiClient.portfolio.value.$post({ json: input }).then((response) => unwrap<{ ok: true }>(response, 'Hodnotu se nepodařilo uložit')),
     onSuccess: async () => {
       await Promise.all([
