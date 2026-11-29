@@ -7,6 +7,7 @@ import { normalizeMerchant } from '@orbit-api/lib/finance/idempotency';
 import { recommendMerchantCategories } from '@orbit-api/lib/finance/merchant-category-recommendations';
 import { validateSplit } from '@orbit-api/lib/finance/split';
 import { learnRecurringExpenseAliases } from '@orbit-api/lib/import/recurring-alias-worker';
+import { autoCategorize } from '@orbit-api/lib/import/auto-categorize-sync';
 import { matchPendingTransfers } from '@orbit-api/lib/import/transfer-sync';
 import type { AuthEnv } from '@orbit-api/middleware/auth';
 import { requireAuth } from '@orbit-api/middleware/auth';
@@ -403,6 +404,9 @@ export const transactions = new Hono<AuthEnv>()
         console.error('Recurring alias learning failed after transaction update', error);
       }
     }
+    // A category set by hand is evidence: once a merchant's rows agree, its
+    // other uncategorized rows follow without being touched one by one.
+    if (data.categoryId) await autoCategorizeQuietly();
 
     return c.json({ ok: true });
   })
@@ -411,6 +415,7 @@ export const transactions = new Hono<AuthEnv>()
     if (!parsed.success) return c.json({ error: 'Neplatná data' }, 400);
 
     await prisma.transaction.updateMany({ where: { id: { in: parsed.data.ids }, settlementId: null }, data: { categoryId: parsed.data.categoryId } });
+    if (parsed.data.categoryId) await autoCategorizeQuietly();
     return c.json({ ok: true });
   })
   .post('/:id/dismiss-unmatched-transfer', async (c) => {
@@ -564,3 +569,12 @@ export const transactions = new Hono<AuthEnv>()
 
     return c.json({ ok: true });
   });
+
+/** Best-effort: learning a category must never fail the edit that taught it. */
+async function autoCategorizeQuietly(): Promise<void> {
+  try {
+    await autoCategorize();
+  } catch (error: unknown) {
+    console.error('Auto-categorization failed after a manual category change', error);
+  }
+}
