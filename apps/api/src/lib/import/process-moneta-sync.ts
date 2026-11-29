@@ -9,6 +9,7 @@ import type { ParsedTransaction } from '@orbit-api/lib/parsers/csv/types';
 import { recordBalanceCheckpoint, type CheckpointResult } from './checkpoints';
 import { buildOwnAccountIndex, isInternalTransfer, isBrokerFunding } from './internal-transfers';
 import { resolveCategoryIds, resolveTransactionCategory } from './process-csv';
+import { findWindowMatch, indexCandidates } from './window-match';
 
 /**
  * Writes transactions scraped live from Moneta's internet banking (the
@@ -150,12 +151,38 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
   });
   const existingKeys = new Set(existing.map((row) => row.idempotencyKey));
 
+  // A row with no bank reference (the e-mail fallback) is dated by when the
+  // notification arrived, not by the bank's booking date. If a statement or
+  // referenced row for the same payment is already in the ledger, a day or two
+  // off, the exact key cannot see it and the payment would be counted twice.
+  const hasReferenceLessRow = keyed.some(({ transaction }) => !transaction.externalId?.trim());
+  const referencedIndex = hasReferenceLessRow
+    ? indexCandidates(
+        (
+          await prisma.transaction.findMany({
+            where: { accountId: account.id, externalId: { not: null } },
+            select: { id: true, date: true, amount: true, currency: true },
+          })
+        ).map((row) => ({ id: row.id, date: row.date, amount: row.amount.toString(), currency: row.currency })),
+      )
+    : null;
+  const claimedReferenced = new Set<string>();
+
   const seenInFile = new Set<string>();
   const fresh: { transaction: ParsedTransaction; index: number; key: string }[] = [];
   let skipped = 0;
 
   for (const entry of keyed) {
-    if (existingKeys.has(entry.key) || seenInFile.has(entry.key)) {
+    const referencedTwin =
+      referencedIndex && !entry.transaction.externalId?.trim()
+        ? findWindowMatch(referencedIndex, entry.transaction, claimedReferenced)
+        : null;
+
+    if (referencedTwin) {
+      claimedReferenced.add(referencedTwin);
+    }
+
+    if (existingKeys.has(entry.key) || seenInFile.has(entry.key) || referencedTwin) {
       skipped += 1;
       continue;
     }
