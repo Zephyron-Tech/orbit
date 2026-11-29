@@ -119,16 +119,19 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
   const { accounts, selectedAccountId, summary, snapshots } = (await response.json()) as ApiPortfolio;
   const snapshot = snapshots.at(-1);
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) ?? null;
-  // Portu and hand-kept accounts have no provider API: no refresh button, no positions, value typed in.
-  const isPortu = selectedAccount?.provider === 'PORTU' || selectedAccount?.provider === 'MANUAL';
-  const askDeposited = selectedAccount?.provider === 'MANUAL';
+  // Only Trading 212 has a live API. Every other investment account (Portu, a
+  // building-savings or pension contract, a crypto wallet) is hand-kept: no refresh
+  // button, no positions, value typed in. They must all share one layout.
+  const isPortu = selectedAccount !== null && selectedAccount.provider !== 'TRADING212';
+  // Portu works out deposits from its imported movements; the rest are told them.
+  const askDeposited = isPortu && selectedAccount?.provider !== 'PORTU';
 
   const switcher = accounts.length > 1 ? <AccountSwitcher accounts={accounts} selectedId={selectedAccountId} /> : null;
 
   if (!snapshot && selectedAccount && isPortu) {
     return (
       <PageShell width="narrow">
-        <PageHeader title="Portfolio" description={`${selectedAccount.name} · hodnotu zadáváte ručně z aplikace Portu.`} />
+        <PageHeader title="Portfolio" description={`${selectedAccount.name} · hodnotu zadáváte ručně.`} />
         {switcher}
         <PortuValueForm accountId={selectedAccount.id} currency={selectedAccount.currency} askDeposited={askDeposited} />
       </PageShell>

@@ -11,8 +11,12 @@ import { toBookingDay, toMinorUnits } from '@orbit-api/lib/finance/idempotency';
  * ledger. This module matches within a small date window instead.
  */
 
-/** Largest gap, in days, between notification date and bank booking date. */
-export const RECONCILE_WINDOW_DAYS = 3;
+/**
+ * Largest gap, in days, between notification date and bank booking date. A
+ * card payment can settle several days later over a weekend: gaps of four and
+ * five days were seen on real data.
+ */
+export const RECONCILE_WINDOW_DAYS = 5;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

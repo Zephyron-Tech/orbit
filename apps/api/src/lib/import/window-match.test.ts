@@ -24,6 +24,13 @@ describe('findWindowMatch', () => {
     expect(findWindowMatch(index, row('2026-11-09'), new Set())).toBeNull();
   });
 
+  it('matches a card payment that settled five days after the notification', () => {
+    const index = indexCandidates([candidate('a', '2026-10-15', '-4500')]);
+
+    expect(findWindowMatch(index, row('2026-10-20', '-4500'), new Set())).toBe('a');
+    expect(findWindowMatch(index, row('2026-10-21', '-4500'), new Set())).toBeNull();
+  });
+
   it('ignores a different amount', () => {
     const index = indexCandidates([candidate('a', '2026-11-01')]);
 
