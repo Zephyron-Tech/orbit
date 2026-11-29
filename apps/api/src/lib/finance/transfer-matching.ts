@@ -29,6 +29,17 @@ export interface TransferCandidate {
   date: Date;
   amountCzk: Prisma.Decimal;
   currency: string;
+  /**
+   * True (the default) when this row was already flagged as a transfer, by its
+   * counterparty account or a broker payee. False for an ordinary `NORMAL` row
+   * that is only offered as a possible other leg: a live-sync row for the same
+   * transfer often carries no counterparty account, so it was never flagged,
+   * and without this its already-flagged twin stayed unmatched forever.
+   *
+   * A pair needs at least one anchored leg. Two unanchored rows never pair:
+   * the same amount on two accounts is, on its own, no evidence of anything.
+   */
+  anchored?: boolean;
 }
 
 /**
@@ -39,6 +50,25 @@ export interface TransferCandidate {
  * tolerance lets in more than one candidate.
  */
 const FX_SPREAD_TOLERANCE = 0.02;
+
+const isAnchored = (candidate: TransferCandidate): boolean => candidate.anchored !== false;
+
+/**
+ * Narrows a multi-way match when it involves unanchored rows: the one nearest
+ * in date wins if it is unique. Rows that were already anchored keep the strict
+ * rule (any multi-way match is ambiguous), because there the evidence is equal.
+ */
+function narrowByNearestDate(origin: TransferCandidate, matches: TransferCandidate[]): TransferCandidate[] {
+  if (matches.length < 2 || matches.every(isAnchored)) {
+    return matches;
+  }
+
+  const distance = (candidate: TransferCandidate): number => Math.abs(candidate.date.getTime() - origin.date.getTime());
+  const best = Math.min(...matches.map(distance));
+  const nearest = matches.filter((candidate) => distance(candidate) === best);
+
+  return nearest.length === 1 ? nearest : matches;
+}
 
 function amountsMatch(a: TransferCandidate, b: TransferCandidate, target: Prisma.Decimal): boolean {
   if (a.currency === b.currency) {
@@ -89,14 +119,17 @@ export function matchTransfers(
     const target = outgoing.amountCzk.negated();
     const windowMs = windowDays * DAY_MS;
 
-    const matches = sorted.filter(
+    const rawMatches = sorted.filter(
       (candidate) =>
         candidate.id !== outgoing.id &&
+        (isAnchored(outgoing) || isAnchored(candidate)) &&
         !consumed.has(candidate.id) &&
         candidate.accountId !== outgoing.accountId &&
         amountsMatch(outgoing, candidate, target) &&
         Math.abs(candidate.date.getTime() - outgoing.date.getTime()) <= windowMs,
     );
+
+    const matches = narrowByNearestDate(outgoing, rawMatches);
 
     if (matches.length === 0) {
       continue;
@@ -121,14 +154,17 @@ export function matchTransfers(
     // symmetrically before committing — from incoming's perspective, a
     // matching leg is negative, not positive like `target`.
     const reverseTarget = incoming.amountCzk.negated();
-    const reverseMatches = sorted.filter(
+    const rawReverseMatches = sorted.filter(
       (candidate) =>
         candidate.id !== incoming.id &&
+        (isAnchored(incoming) || isAnchored(candidate)) &&
         !consumed.has(candidate.id) &&
         candidate.accountId !== incoming.accountId &&
         amountsMatch(incoming, candidate, reverseTarget) &&
         Math.abs(candidate.date.getTime() - incoming.date.getTime()) <= windowMs,
     );
+
+    const reverseMatches = narrowByNearestDate(incoming, rawReverseMatches);
 
     if (reverseMatches.length > 1) {
       ambiguousSet.add(outgoing.id);
@@ -136,6 +172,12 @@ export function matchTransfers(
       for (const match of reverseMatches) {
         ambiguousSet.add(match.id);
       }
+      continue;
+    }
+
+    // From the incoming side a nearer row may win; then this outgoing loses to
+    // it and is left for its own turn rather than stealing the incoming leg.
+    if (reverseMatches[0] && reverseMatches[0].id !== outgoing.id) {
       continue;
     }
 

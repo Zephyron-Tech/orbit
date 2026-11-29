@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildOwnAccountIndex, isInternalTransfer, normalizeAccountNumber } from './internal-transfers';
+import { buildOwnAccountIndex, isBrokerFunding, isInternalTransfer, normalizeAccountNumber } from './internal-transfers';
 
 describe('normalizeAccountNumber', () => {
   it('drops the bank code', () => {
@@ -41,5 +41,20 @@ describe('isInternalTransfer', () => {
 
   it('ignores accounts without a number', () => {
     expect(buildOwnAccountIndex([{ externalId: null }]).size).toBe(0);
+  });
+});
+
+describe('isBrokerFunding', () => {
+  it('recognises the payee however it was typed', () => {
+    expect(isBrokerFunding('T212', null, '-7000')).toBe(true);
+    expect(isBrokerFunding('Portu', 'Portu', '-1000')).toBe(true);
+    expect(isBrokerFunding('Trading 212 Limassol CY', null, '-4028')).toBe(true);
+    expect(isBrokerFunding(null, 'Portu Investice', '-10000')).toBe(true);
+  });
+
+  it('ignores incoming money and unrelated payees', () => {
+    expect(isBrokerFunding('Portu', null, '1000')).toBe(false);
+    expect(isBrokerFunding('Portugalsko s.r.o.', null, '-500')).toBe(false);
+    expect(isBrokerFunding('Alza.cz', null, '-500')).toBe(false);
   });
 });
