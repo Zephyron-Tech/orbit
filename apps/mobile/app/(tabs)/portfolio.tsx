@@ -116,7 +116,7 @@ function positionMatches(position: PortfolioPosition, query: string): boolean {
 
 export default function PortfolioScreen(): React.JSX.Element {
   const [accountId, setAccountId] = useState<string | null>(null);
-  const { data, isPending, isError, error, refetch } = usePortfolio(accountId);
+  const { data, isPending, isError, error, refetch, isPlaceholderData } = usePortfolio(accountId);
   const refresh = useRefreshPortfolio();
   const recordValue = useRecordPortfolioValue();
   const [valueInput, setValueInput] = useState('');
@@ -233,7 +233,7 @@ export default function PortfolioScreen(): React.JSX.Element {
         <View className="gap-2">
           <View className="flex-row flex-wrap gap-1.5">
             {data.accounts.map((account) => (
-              <Chip key={account.id} label={account.name} active={account.id === data.selectedAccountId} onPress={() => setAccountId(account.id)} />
+              <Chip key={account.id} label={account.name} active={account.id === (accountId ?? data.selectedAccountId)} onPress={() => setAccountId(account.id)} />
             ))}
           </View>
           {data.summary ? (
@@ -243,7 +243,7 @@ export default function PortfolioScreen(): React.JSX.Element {
       ) : null}
 
       {latest && parsed ? (
-        <>
+        <View className={`gap-4 ${isPlaceholderData ? 'opacity-50' : ''}`}>
           {!isPortu && parsed.integrityIssues.length > 0 ? (
             <View className="rounded-lg border border-warning/25 bg-warning-soft p-3">
               <Text className="text-sm text-warning">
@@ -355,7 +355,7 @@ export default function PortfolioScreen(): React.JSX.Element {
               )}
             </View>
           ) : null}
-        </>
+        </View>
       ) : isPortu && selectedAccount ? (
         <PortuValueForm
           pending={recordValue.isPending}

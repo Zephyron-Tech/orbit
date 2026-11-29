@@ -33,9 +33,10 @@ function invalidateAfterImport(queryClient: ReturnType<typeof useQueryClient>): 
   void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   void queryClient.invalidateQueries({ queryKey: ['net-worth'] });
   void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+  void queryClient.invalidateQueries({ queryKey: ['fuel'] });
 }
 
-type PickedFile = { uri: string; name: string; mimeType: string };
+export type PickedFile = { uri: string; name: string; mimeType: string };
 
 function toRnFile(file: PickedFile): Blob {
   // React Native's FormData accepts a `{ uri, name, type }` object in place
@@ -102,23 +103,70 @@ export function useImportCsv() {
   });
 }
 
+export interface FuelPurchasePreview {
+  purchasedAt: string;
+  stationName: string;
+  product: string;
+  quantityLiters: string;
+  amountCzk: string;
+  duplicate: boolean;
+}
+
+export interface FuelTopUpPreview {
+  toppedUpAt: string;
+  method: string;
+  station: string;
+  amountCzk: string;
+  duplicate: boolean;
+}
+
+interface FuelXlsImportSummary<Row> {
+  batchId: string | null;
+  dryRun: boolean;
+  rowCount: number;
+  inserted: number;
+  skipped: number;
+  failed: number;
+  preview: Row[];
+  failures: { rowNumber: number; reason: string }[];
+}
+
+export type FuelImportSummary = FuelXlsImportSummary<FuelPurchasePreview>;
+export type FuelTopUpImportSummary = FuelXlsImportSummary<FuelTopUpPreview>;
+
+export type FuelReceiptUploadResult =
+  | {
+      ok: true;
+      filename: string;
+      dryRun: boolean;
+      receiptId: string | null;
+      docNumber: string;
+      purchasedAt: string;
+      stationName: string;
+      matchedPurchaseId: string | null;
+      totalAfterDiscount: string;
+      discountAmount: string;
+    }
+  | { ok: false; filename: string; error: string; code: string };
+
 /**
- * Fuel receipts, top-ups, and the Sales.xls fuel export don't get a
- * dry-run preview in this pass (single-shot upload, always committed) —
- * CSV is the highest-volume/highest-risk import type and is the one that
- * gets the preview step; these three are simpler occasional uploads.
+ * Fuel imports mirror the web: every upload is a dry run first (preview),
+ * then the same file is sent again with `dryRun: false` to commit.
  */
 export function useImportFuelReceipt() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (files: PickedFile[]) => {
+    mutationFn: async ({ files, dryRun }: { files: PickedFile[]; dryRun: boolean }) => {
       const form = new FormData();
       for (const file of files) form.append('file', toRnFile(file));
-      form.append('dryRun', 'false');
-      return multipartPost('/import/fuel-receipt', form);
+      form.append('dryRun', String(dryRun));
+      const body = (await multipartPost('/import/fuel-receipt', form)) as { results: FuelReceiptUploadResult[] };
+      return body.results;
     },
-    onSuccess: () => invalidateAfterImport(queryClient),
+    onSuccess: (_results, variables) => {
+      if (!variables.dryRun) invalidateAfterImport(queryClient);
+    },
   });
 }
 
@@ -126,7 +174,10 @@ export function useRematchFuelReceipts() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => apiClient.import['fuel-receipt'].rematch.$post().then((response) => unwrap<unknown>(response, 'Spárování se nezdařilo')),
+    mutationFn: () =>
+      apiClient.import['fuel-receipt'].rematch
+        .$post()
+        .then((response) => unwrap<{ matched: number; stillUnmatched: number }>(response, 'Spárování se nezdařilo')),
     onSuccess: () => invalidateAfterImport(queryClient),
   });
 }
@@ -135,13 +186,15 @@ export function useImportFuelTopups() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (file: PickedFile) => {
+    mutationFn: async ({ file, dryRun }: { file: PickedFile; dryRun: boolean }) => {
       const form = new FormData();
       form.append('file', toRnFile(file));
-      form.append('dryRun', 'false');
-      return multipartPost('/import/fuel-topups', form);
+      form.append('dryRun', String(dryRun));
+      return multipartPost('/import/fuel-topups', form) as Promise<FuelTopUpImportSummary>;
     },
-    onSuccess: () => invalidateAfterImport(queryClient),
+    onSuccess: (_result, variables) => {
+      if (!variables.dryRun) invalidateAfterImport(queryClient);
+    },
   });
 }
 
@@ -149,12 +202,14 @@ export function useImportFuelSales() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (file: PickedFile) => {
+    mutationFn: async ({ file, dryRun }: { file: PickedFile; dryRun: boolean }) => {
       const form = new FormData();
       form.append('file', toRnFile(file));
-      form.append('dryRun', 'false');
-      return multipartPost('/import/fuel', form);
+      form.append('dryRun', String(dryRun));
+      return multipartPost('/import/fuel', form) as Promise<FuelImportSummary>;
     },
-    onSuccess: () => invalidateAfterImport(queryClient),
+    onSuccess: (_result, variables) => {
+      if (!variables.dryRun) invalidateAfterImport(queryClient);
+    },
   });
 }

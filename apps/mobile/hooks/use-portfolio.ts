@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { apiClient, UnauthorizedError } from '../lib/api-client';
 import type { PortfolioResponse } from '../lib/response-types';
@@ -23,6 +23,9 @@ async function unwrap<T>(response: JsonLikeResponse, fallbackError: string): Pro
 export function usePortfolio(accountId: string | null) {
   return useQuery({
     queryKey: [...PORTFOLIO_KEY, accountId],
+    // Switching account keeps the previous one on screen (and the switcher
+    // with it) until the new one arrives, instead of swapping to a skeleton.
+    placeholderData: keepPreviousData,
     queryFn: () =>
       apiClient.portfolio.$get({ query: { accountId: accountId ?? '' } }).then((response) => unwrap<PortfolioResponse>(response, 'Portfolio se nepodařilo načíst')),
   });
