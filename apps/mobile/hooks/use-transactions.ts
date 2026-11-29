@@ -112,7 +112,7 @@ export interface UpdateTransactionInput {
   categoryId: string | null;
   bucketId: string | null;
   recurringExpenseId: string | null;
-  kind: 'NORMAL' | 'INTERNAL_TRANSFER' | 'PENDING_TRANSFER' | 'SETTLEMENT';
+  kind: 'NORMAL' | 'INTERNAL_TRANSFER' | 'PENDING_TRANSFER' | 'SETTLEMENT' | 'PASS_THROUGH';
   isShared: boolean;
   paidBy: 'ME' | 'PARTNER';
   myShareRatio: number | null;

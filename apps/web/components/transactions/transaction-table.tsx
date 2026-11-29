@@ -819,6 +819,8 @@ function TransactionRowView({
       : 'Převod · nespárováno'
     : draft.kind === 'SETTLEMENT'
       ? 'Vyrovnání'
+      : draft.kind === 'PASS_THROUGH'
+        ? 'Průtok · nepočítá se'
       : draft.isShared
         ? `Sdílené · ${Math.round((draft.myShareRatio ?? 0.5) * 100)} %`
         : 'Osobní';
@@ -844,6 +846,7 @@ function TransactionRowView({
             { value: 'INTERNAL_TRANSFER', label: 'Převod mezi mými účty' },
             { value: 'PENDING_TRANSFER', label: 'Broker převod čekající na banku' },
             { value: 'SETTLEMENT', label: 'Vyrovnání s partnerem' },
+            { value: 'PASS_THROUGH', label: 'Průtok (peníze jen protekly)' },
           ]}
         />
         <EditorSelect

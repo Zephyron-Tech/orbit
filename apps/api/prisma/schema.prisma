@@ -53,6 +53,11 @@ enum TransactionKind {
   /// Payment of a settlement balance between the partners. Excluded from
   /// income and spending; it settles a debt rather than creating one.
   SETTLEMENT
+  /// Money that only passed through: a counterparty sent it and it went
+  /// straight back out (cash withdrawn on someone's request, a currency swap
+  /// with a partner, a purchase refunded in full). Two legs linked by a
+  /// `Transfer`; excluded from income and spending, like a transfer.
+  PASS_THROUGH
   /// A transaction that has been split into child rows. Excluded from every
   /// aggregate — the children carry the money now, so counting the parent too
   /// would double it.
@@ -231,6 +236,8 @@ model Transaction {
   /// in the /net-worth "Nespárované převody" panel forever. Does not change
   /// `kind`: the transaction is still correctly excluded from income/spending
   /// either way, this only silences the "needs attention" diagnostic.
+  /// On a NORMAL row it records that a person un-paired a PASS_THROUGH, so
+  /// the automatic pass-through pairing never offers that row again.
   transferDismissedAt DateTime?
 
   /// Secondary label from the source: standing order name, payment message or

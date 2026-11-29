@@ -69,7 +69,7 @@ const updateSchema = z.object({
   categoryId: z.uuid().nullable(),
   bucketId: z.uuid().nullable(),
   recurringExpenseId: z.uuid().nullable(),
-  kind: z.enum(['NORMAL', 'INTERNAL_TRANSFER', 'PENDING_TRANSFER', 'SETTLEMENT']),
+  kind: z.enum(['NORMAL', 'INTERNAL_TRANSFER', 'PENDING_TRANSFER', 'SETTLEMENT', 'PASS_THROUGH']),
   isShared: z.boolean(),
   paidBy: z.enum(['ME', 'PARTNER']),
   myShareRatio: z.number().min(0).max(1).nullable(),
@@ -359,18 +359,31 @@ export const transactions = new Hono<AuthEnv>()
 
     const data = parsed.data;
     const transferCategory =
-      data.kind === 'INTERNAL_TRANSFER' || data.kind === 'PENDING_TRANSFER'
+      data.kind === 'INTERNAL_TRANSFER' || data.kind === 'PENDING_TRANSFER' || data.kind === 'PASS_THROUGH'
         ? await prisma.category.findFirst({ where: { key: 'transfer', isActive: true }, select: { id: true } })
         : null;
 
-    const existing = await prisma.transaction.findUnique({ where: { id: data.id }, select: { settlementId: true, transferId: true } });
+    const existing = await prisma.transaction.findUnique({ where: { id: data.id }, select: { settlementId: true, transferId: true, kind: true } });
 
     if (!existing) return c.json({ error: 'Transakce neexistuje' }, 404);
     if (existing.settlementId) return c.json({ error: 'Transakce je součástí uzavřeného vyrovnání' }, 409);
 
     await prisma.$transaction(async (tx) => {
-      if (data.kind !== 'INTERNAL_TRANSFER' && existing.transferId) {
-        await tx.transaction.updateMany({ where: { transferId: existing.transferId }, data: { transferId: null } });
+      const keepsLink = data.kind === 'INTERNAL_TRANSFER' || (data.kind === 'PASS_THROUGH' && existing.kind === 'PASS_THROUGH');
+      if (!keepsLink && existing.transferId) {
+        // Undoing a pass-through: the partner leg becomes ordinary again, and
+        // both are marked so the automatic pairing never re-links them.
+        const undoesPassThrough = existing.kind === 'PASS_THROUGH';
+        if (undoesPassThrough) {
+          await tx.transaction.updateMany({
+            where: { transferId: existing.transferId, id: { not: data.id } },
+            data: { kind: 'NORMAL', categoryId: null },
+          });
+        }
+        await tx.transaction.updateMany({
+          where: { transferId: existing.transferId },
+          data: undoesPassThrough ? { transferId: null, transferDismissedAt: new Date() } : { transferId: null },
+        });
         await tx.transfer.delete({ where: { id: existing.transferId } });
       }
 
@@ -385,7 +398,7 @@ export const transactions = new Hono<AuthEnv>()
           paidBy: data.paidBy,
           myShareRatio: data.kind === 'NORMAL' && data.isShared && data.myShareRatio !== null ? new Prisma.Decimal(data.myShareRatio) : null,
           notes: data.notes,
-          transferId: data.kind === 'INTERNAL_TRANSFER' ? undefined : null,
+          transferId: keepsLink ? undefined : null,
         },
       });
     });
