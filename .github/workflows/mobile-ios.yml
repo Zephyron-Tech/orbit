@@ -1,0 +1,50 @@
+name: Mobile iOS
+
+# Builds the iOS app on EAS and submits it to TestFlight. The build itself
+# runs on Expo's servers (--no-wait), so this job only queues it and finishes
+# in a minute; follow progress at https://expo.dev.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/mobile/**"
+      - "packages/**"
+      - ".github/workflows/mobile-ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-ios
+  cancel-in-progress: false
+
+jobs:
+  eas-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # eas.json "production" has autoIncrement, so every run gets a fresh
+      # build number; --auto-submit pushes the finished build to TestFlight.
+      - name: Build and submit to TestFlight
+        run: eas build --platform ios --profile production --non-interactive --no-wait --auto-submit

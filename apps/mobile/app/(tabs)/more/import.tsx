@@ -1,5 +1,5 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { ArrowsClockwiseIcon, UploadSimpleIcon } from 'phosphor-react-native';
+import { UploadSimpleIcon } from 'phosphor-react-native';
 import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -9,10 +9,6 @@ import { TextField } from '../../../components/text-field';
 import {
   useImportBatches,
   useImportCsv,
-  useImportFuelReceipt,
-  useImportFuelSales,
-  useImportFuelTopups,
-  useRematchFuelReceipts,
   type CsvImportSummary,
 } from '../../../hooks/use-import';
 import { formatDate } from '../../../lib/format-date';
@@ -152,35 +148,8 @@ function CsvImportSection({ accounts }: { accounts: ImportAccountOption[] }): Re
   );
 }
 
-function SingleFileUploadButton({
-  label,
-  accept,
-  onUpload,
-  pending,
-}: {
-  label: string;
-  accept: string;
-  onUpload: (file: PickedAsset) => void;
-  pending: boolean;
-}): React.JSX.Element {
-  async function handlePress(): Promise<void> {
-    const file = await pickOne(accept);
-    if (file) onUpload(file);
-  }
-
-  return (
-    <Button variant="secondary" icon={UploadSimpleIcon} loading={pending} onPress={() => void handlePress()}>
-      {label}
-    </Button>
-  );
-}
-
 export default function ImportScreen(): React.JSX.Element {
   const { data, isPending, isError, error } = useImportBatches();
-  const importFuelReceipt = useImportFuelReceipt();
-  const rematchFuelReceipts = useRematchFuelReceipts();
-  const importFuelTopups = useImportFuelTopups();
-  const importFuelSales = useImportFuelSales();
 
   if (isPending) {
     return (
@@ -202,51 +171,6 @@ export default function ImportScreen(): React.JSX.Element {
     <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView className="flex-1 bg-canvas">
       <CsvImportSection accounts={data.accounts} />
-
-      <View className="gap-3 border-b border-line bg-surface p-4">
-        <Text className="font-sans-medium text-sm text-ink-muted">Tankarta</Text>
-        <SingleFileUploadButton
-          label="Nahrát účtenku (PDF)"
-          accept="application/pdf"
-          pending={importFuelReceipt.isPending}
-          onUpload={(file) =>
-            importFuelReceipt.mutate([file], {
-              onSuccess: () => Alert.alert('Hotovo', 'Účtenka byla nahrána.'),
-              onError: (error) => Alert.alert('Nahrání se nezdařilo', error instanceof Error ? error.message : 'Zkuste to znovu.'),
-            })
-          }
-        />
-        <Button
-          variant="secondary"
-          icon={ArrowsClockwiseIcon}
-          loading={rematchFuelReceipts.isPending}
-          onPress={() => rematchFuelReceipts.mutate(undefined, { onSuccess: () => Alert.alert('Hotovo', 'Spárování bylo dokončeno.') })}
-        >
-          Znovu spárovat účtenky
-        </Button>
-        <SingleFileUploadButton
-          label="Nahrát ChargingPrepaids.xls"
-          accept="application/vnd.ms-excel"
-          pending={importFuelTopups.isPending}
-          onUpload={(file) =>
-            importFuelTopups.mutate(file, {
-              onSuccess: () => Alert.alert('Hotovo', 'Dobití bylo naimportováno.'),
-              onError: (error) => Alert.alert('Import se nezdařil', error instanceof Error ? error.message : 'Zkuste to znovu.'),
-            })
-          }
-        />
-        <SingleFileUploadButton
-          label="Nahrát Sales.xls"
-          accept="application/vnd.ms-excel"
-          pending={importFuelSales.isPending}
-          onUpload={(file) =>
-            importFuelSales.mutate(file, {
-              onSuccess: () => Alert.alert('Hotovo', 'Nákupy byly naimportovány.'),
-              onError: (error) => Alert.alert('Import se nezdařil', error instanceof Error ? error.message : 'Zkuste to znovu.'),
-            })
-          }
-        />
-      </View>
 
       <Text className="font-sans-medium px-4 pb-2 pt-4 text-sm text-ink-muted">Poslední importy</Text>
       {data.batches.length === 0 ? (
