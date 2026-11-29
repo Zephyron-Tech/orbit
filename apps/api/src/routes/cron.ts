@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { rebuildMonthlyNetWorth } from '@orbit-api/lib/finance/monthly-net-worth-service';
 import { recordNetWorthSnapshot } from '@orbit-api/lib/finance/net-worth-service';
 import { NotificationType } from '@orbit-api/lib/generated/prisma/enums';
+import { autoCategorize } from '@orbit-api/lib/import/auto-categorize-sync';
 import { matchPendingTransfers } from '@orbit-api/lib/import/transfer-sync';
 import { notifyEligibleUsers } from '@orbit-api/lib/notifications/notify';
 import { NOTIFICATION_REGISTRY } from '@orbit-api/lib/notifications/registry';
@@ -57,6 +58,7 @@ export const cron = new Hono()
         income = await syncTrading212Income({ keyId: env.TRADING212_API_KEY_ID, secret: env.TRADING212_API_SECRET, baseUrl: env.TRADING212_API_BASE_URL });
         await notifyNewIncomeTransactions(income.insertedIncomeTransactions);
         await matchPendingTransfers();
+        await autoCategorize();
         void rebuildMonthlyNetWorth(new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)), new Date()).catch((error: unknown) =>
           console.error('Monthly net-worth rebuild failed after cron sync', error),
         );

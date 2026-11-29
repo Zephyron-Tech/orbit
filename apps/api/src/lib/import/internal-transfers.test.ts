@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildOwnAccountIndex, isBrokerFunding, isInternalTransfer, normalizeAccountNumber } from './internal-transfers';
+import {
+  buildOwnAccountIndex,
+  counterAccountFromRaw,
+  isBrokerFunding,
+  isInternalTransfer,
+  normalizeAccountNumber,
+} from './internal-transfers';
 
 describe('normalizeAccountNumber', () => {
   it('drops the bank code', () => {
@@ -56,5 +62,24 @@ describe('isBrokerFunding', () => {
     expect(isBrokerFunding('Portu', null, '1000')).toBe(false);
     expect(isBrokerFunding('Portugalsko s.r.o.', null, '-500')).toBe(false);
     expect(isBrokerFunding('Alza.cz', null, '-500')).toBe(false);
+  });
+});
+
+describe('counterAccountFromRaw', () => {
+  it('reads every source shape', () => {
+    expect(counterAccountFromRaw({ 'Číslo protiúčtu': '284230042', 'Banka protiúčtu': '0600' })).toBe('284230042');
+    expect(counterAccountFromRaw({ '@other-account-number': '235025552/0600' })).toBe('235025552/0600');
+    expect(counterAccountFromRaw({ counterAccount: '284230130/0600' })).toBe('284230130/0600');
+    expect(counterAccountFromRaw({ code: 'X', middle: '284230042/0600' })).toBe('284230042/0600');
+  });
+
+  it('ignores a label in place of an account', () => {
+    expect(counterAccountFromRaw({ middle: 'PLATBA KARTOU ONLINE' })).toBeNull();
+    expect(counterAccountFromRaw({ 'Číslo protiúčtu': '' })).toBeNull();
+  });
+
+  it('ignores a payload that is not an object', () => {
+    expect(counterAccountFromRaw(null)).toBeNull();
+    expect(counterAccountFromRaw(['284230042'])).toBeNull();
   });
 });

@@ -24,7 +24,7 @@ export const MONETA_CATEGORY_MAP: Readonly<Record<string, string>> = {
   Hotely: 'travel',
   Cestování: 'travel',
   Služby: 'subscriptions',
-  Bankomat: 'transfer',
+  Bankomat: 'cash',
 };
 
 /** Returns the Orbit category name for a Moneta label, or null when unmapped. */

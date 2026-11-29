@@ -26,6 +26,7 @@ import { ensurePdfWorkerConfigured } from '@orbit-api/lib/parsers/pdf/pdf-worker
 
 import { recordBalanceCheckpoint, type CheckpointResult } from './checkpoints';
 import { buildOwnAccountIndex, isInternalTransfer, isBrokerFunding, normalizeAccountNumber } from './internal-transfers';
+import { autoCategorize } from './auto-categorize-sync';
 import { matchPendingTransfers } from './transfer-sync';
 import { findWindowMatch, indexCandidates } from './window-match';
 import { buildRecurringMerchantIndex } from './recurring-matching';
@@ -818,6 +819,11 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
     await matchPendingTransfers();
   } catch (error: unknown) {
     console.error('Transfer matching failed after import', error);
+  }
+  try {
+    await autoCategorize({ importBatchId: batch.id });
+  } catch (error: unknown) {
+    console.error('Auto-categorization failed after import', error);
   }
   try {
     await learnRecurringExpenseAliases();

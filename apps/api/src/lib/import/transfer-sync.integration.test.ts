@@ -123,10 +123,10 @@ describe('matchPendingTransfers', () => {
     expect(broker.transferId).not.toBeNull();
   });
 
-  it('does not touch a NORMAL transaction even if the amounts would cancel', async () => {
+  it('does not touch a shared NORMAL transaction even if the amounts would cancel', async () => {
     await prisma.transaction.createMany({
       data: [
-        { ...leg(savingsAccountId, '-1000', '2026-07-10T00:00:00Z', 'test-normal-out'), kind: 'NORMAL' },
+        { ...leg(savingsAccountId, '-1000', '2026-07-10T00:00:00Z', 'test-normal-out'), kind: 'NORMAL', isShared: true },
         leg(currentAccountId, '1000', '2026-07-10T00:00:00Z', 'test-normal-in'),
       ],
     });
@@ -137,5 +137,42 @@ describe('matchPendingTransfers', () => {
 
     const normalRow = await prisma.transaction.findFirstOrThrow({ where: { externalId: 'test-normal-out' } });
     expect(normalRow.transferId).toBeNull();
+    expect(normalRow.kind).toBe('NORMAL');
+  });
+
+  it('re-flags NORMAL rows whose stored counterparty is now a known own account', async () => {
+    await prisma.transaction.createMany({
+      data: [
+        { ...leg(currentAccountId, '-14907.2', '2026-09-14T00:00:00Z', 'test-reflag-out'), kind: 'NORMAL', rawData: { 'Číslo protiúčtu': 'transfer-test-sav' } },
+        { ...leg(savingsAccountId, '14907.2', '2026-09-14T00:00:00Z', 'test-reflag-in'), kind: 'NORMAL', rawData: { middle: '0 card' } },
+      ],
+    });
+
+    const result = await matchPendingTransfers();
+
+    expect(result.matched).toBe(1);
+    const rows = await prisma.transaction.findMany({ where: { externalId: { in: ['test-reflag-out', 'test-reflag-in'] } } });
+    expect(rows.every((row) => row.kind === 'INTERNAL_TRANSFER' && row.transferId !== null)).toBe(true);
+  });
+
+  it('frees the survivor of a transfer whose other leg was deleted, so it pairs again', async () => {
+    await prisma.transaction.createMany({
+      data: [
+        leg(currentAccountId, '-13383.86', '2026-09-01T00:00:00Z', 'test-orphan-out'),
+        leg(savingsAccountId, '13383.86', '2026-09-01T00:00:00Z', 'test-orphan-dup'),
+      ],
+    });
+    await matchPendingTransfers();
+    await prisma.transaction.deleteMany({ where: { externalId: 'test-orphan-dup' } });
+    await prisma.transaction.create({
+      data: { ...leg(savingsAccountId, '13383.86', '2026-09-01T00:00:00Z', 'test-orphan-in'), kind: 'NORMAL', merchant: 'PŘIJATÁ SPLÁTKA' },
+    });
+
+    const result = await matchPendingTransfers();
+
+    expect(result.matched).toBe(1);
+    const legs = await prisma.transaction.findMany({ where: { externalId: { in: ['test-orphan-out', 'test-orphan-in'] } } });
+    expect(new Set(legs.map((row) => row.transferId)).size).toBe(1);
+    expect(legs[0]?.transferId).not.toBeNull();
   });
 });

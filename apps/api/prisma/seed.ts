@@ -20,6 +20,9 @@ const CATEGORIES: ReadonlyArray<{ key: string; name: string; icon: string; defau
   { key: 'dividends', name: 'Dividendy', icon: 'trending-up', defaultIsShared: false },
   { key: 'interest', name: 'Úroky', icon: 'percent', defaultIsShared: false },
   { key: 'transfer', name: 'Převody', icon: 'arrow-left-right', defaultIsShared: false },
+  { key: 'cash', name: 'Hotovost', icon: 'wallet', defaultIsShared: false },
+  { key: 'sport', name: 'Sport', icon: 'dumbbell', defaultIsShared: false },
+  { key: 'rewards', name: 'Odměny', icon: 'award', defaultIsShared: false },
   { key: 'one_time_income', name: 'Jednorázový příjem', icon: 'gift', defaultIsShared: false },
   { key: 'uncategorized', name: 'Nezařazené', icon: 'circle-help', defaultIsShared: false },
 ];

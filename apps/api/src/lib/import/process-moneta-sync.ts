@@ -7,7 +7,9 @@ import { createFxRateResolver, FxRateError } from '@orbit-api/lib/providers/fx/r
 import type { ParsedTransaction } from '@orbit-api/lib/parsers/csv/types';
 
 import { recordBalanceCheckpoint, type CheckpointResult } from './checkpoints';
+import { autoCategorize } from './auto-categorize-sync';
 import { buildOwnAccountIndex, isInternalTransfer, isBrokerFunding } from './internal-transfers';
+import { matchPendingTransfers } from './transfer-sync';
 import { resolveCategoryIds, resolveTransactionCategory } from './process-csv';
 import { findWindowMatch, indexCandidates } from './window-match';
 
@@ -299,6 +301,20 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
       },
     });
   });
+
+  // Best-effort, as after a file import: a live row to one of our own
+  // accounts pairs with its other leg, and a known merchant gets its category
+  // straight away instead of waiting for the monthly statement.
+  try {
+    await matchPendingTransfers();
+  } catch (error: unknown) {
+    console.error('Transfer matching failed after live sync', error);
+  }
+  try {
+    await autoCategorize({ importBatchId: batch.id });
+  } catch (error: unknown) {
+    console.error('Auto-categorization failed after live sync', error);
+  }
 
   const checkpoint = options.balance
     ? await recordBalanceCheckpoint({

@@ -145,6 +145,7 @@ model Category {
 
   transactions      Transaction[]
   recurringExpenses RecurringExpense[]
+  categoryRules     CategoryRule[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -257,6 +258,20 @@ model Transaction {
   @@index([parentId])
   @@index([transferId])
   @@index([recurringExpenseId])
+}
+
+/// A household rule: a transaction whose normalized merchant or description
+/// contains `pattern` gets `categoryId`. Outranks the bank's own category on
+/// import, because the household knows what it buys at Alza better than the
+/// bank does. Never touches a transfer, a settled row or a split parent.
+model CategoryRule {
+  id         String   @id @default(uuid())
+  /// Normalized with `normalizeMerchant` (no diacritics, upper case, single spaces).
+  pattern    String   @unique
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }
 
 /// A verified pair: one outgoing and one incoming leg of money moving between
