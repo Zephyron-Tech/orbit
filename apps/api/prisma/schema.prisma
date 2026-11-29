@@ -148,7 +148,8 @@ model Category {
   /// Applied when a transaction is auto-categorized by the parser.
   defaultIsShared Boolean @default(false)
 
-  transactions      Transaction[]
+  transactions      Transaction[] @relation("TransactionCategory")
+  suggestedFor      Transaction[] @relation("SuggestedCategory")
   recurringExpenses RecurringExpense[]
   categoryRules     CategoryRule[]
 
@@ -196,7 +197,18 @@ model Transaction {
   account   Account @relation(fields: [accountId], references: [id])
 
   categoryId String?
-  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  category   Category? @relation("TransactionCategory", fields: [categoryId], references: [id], onDelete: SetNull)
+
+  /// A category proposed by the local model on the Mac mini
+  /// (mac-automation `orbit-categorizer`). Never applied by itself: the
+  /// ledger shows it next to an empty category for a person to accept.
+  suggestedCategoryId  String?
+  suggestedCategory    Category? @relation("SuggestedCategory", fields: [suggestedCategoryId], references: [id], onDelete: SetNull)
+  suggestionConfidence Decimal?  @db.Decimal(3, 2)
+  suggestionReason     String?
+  /// Set once the model was asked, whatever it answered, so a row it could
+  /// not place is not sent again on every run.
+  suggestedAt          DateTime?
 
   bucketId String?
   bucket   Bucket? @relation(fields: [bucketId], references: [id], onDelete: SetNull)
