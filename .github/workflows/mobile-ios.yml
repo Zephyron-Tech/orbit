@@ -37,8 +37,14 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
+      # The mobile app imports the API's types, so apps/api is installed too and
+      # its postinstall runs `prisma generate`. Generation never connects to a
+      # database, it only needs the variable to exist (same placeholder as the
+      # Dockerfile and eas.json).
       - name: Install dependencies
         working-directory: .
+        env:
+          DATABASE_URL: postgresql://build:build@localhost:5432/build
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck
