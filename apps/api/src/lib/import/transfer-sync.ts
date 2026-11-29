@@ -1,6 +1,8 @@
 import { prisma } from '@orbit-api/lib/db/prisma';
 import { matchTransfers } from '@orbit-api/lib/finance/transfer-matching';
 
+import { buildOwnAccountIndex, counterAccountFromRaw, isInternalTransfer } from './internal-transfers';
+
 /**
  * Database-facing wrapper around the pure matcher in
  * `lib/finance/transfer-matching.ts`. Only rows still unmatched are ever
@@ -18,6 +20,9 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
     // Matching is a read-then-write operation. One advisory lock prevents two
     // concurrent imports/manual runs from claiming the same legs twice.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(742022)`;
+
+    await releaseOrphanLegs(tx);
+    await flagOwnAccountRows(tx);
 
     const candidates = await tx.transaction.findMany({
       where: { kind: { in: ['INTERNAL_TRANSFER', 'PENDING_TRANSFER'] }, transferId: null, amountCzk: { not: null } },
@@ -76,4 +81,52 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
 
     return { matched: result.pairs.length, ambiguous: result.ambiguous.length };
   });
+}
+
+type TransactionClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/**
+ * A Transfer with one leg left (its partner was deleted, e.g. as a duplicate)
+ * would keep the survivor out of matching forever: only `transferId: null`
+ * rows are candidates. Free the survivor so it can pair again.
+ */
+async function releaseOrphanLegs(tx: TransactionClient): Promise<void> {
+  const orphans = await tx.$queryRaw<{ transferId: string }[]>`
+    SELECT "transferId" FROM "Transaction" WHERE "transferId" IS NOT NULL GROUP BY "transferId" HAVING COUNT(*) < 2`;
+  if (orphans.length === 0) return;
+  const ids = orphans.map((row) => row.transferId);
+  await tx.transaction.updateMany({ where: { transferId: { in: ids } }, data: { transferId: null } });
+  await tx.transfer.deleteMany({ where: { id: { in: ids } } });
+}
+
+/**
+ * Import flags a transfer only when the counterparty account is already known
+ * at that moment. A row imported before the other account got its number, or
+ * from a source that sent the number in a field the importer did not read,
+ * stays an ordinary expense or income. Re-check every such row against the
+ * accounts Orbit knows now. Settled and shared rows are agreements between
+ * people and are never touched.
+ */
+async function flagOwnAccountRows(tx: TransactionClient): Promise<void> {
+  const accounts = await tx.account.findMany({ select: { id: true, externalId: true } });
+  const indexByAccount = new Map(
+    accounts.map((account) => [account.id, buildOwnAccountIndex(accounts.filter((other) => other.id !== account.id))]),
+  );
+  const rows = await tx.transaction.findMany({
+    where: { kind: 'NORMAL', transferId: null, settlementId: null, isShared: false },
+    select: { id: true, accountId: true, rawData: true },
+  });
+  const flagged = rows
+    .filter((row) => {
+      const own = indexByAccount.get(row.accountId);
+      return own !== undefined && isInternalTransfer(counterAccountFromRaw(row.rawData), own);
+    })
+    .map((row) => row.id);
+  if (flagged.length === 0) return;
+
+  const transferCategory = await tx.category.findUnique({ where: { key: 'transfer' }, select: { id: true } });
+  await tx.transaction.updateMany({ where: { id: { in: flagged } }, data: { kind: 'PENDING_TRANSFER' } });
+  if (transferCategory) {
+    await tx.transaction.updateMany({ where: { id: { in: flagged }, categoryId: null }, data: { categoryId: transferCategory.id } });
+  }
 }

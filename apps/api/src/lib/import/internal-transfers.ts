@@ -75,3 +75,29 @@ export function isBrokerFunding(merchant: string | null, description: string | n
     .toUpperCase();
   return /TRADING\s*212|\bT212\b|\bPORTU\b/.test(text);
 }
+
+/**
+ * Raw-payload fields that name the counterparty account, one per source
+ * shape: Moneta CSV, Moneta XML, the PDF statement's first line, and the live
+ * sync's own field. The PDF line also holds a plain label ("PLATBA KARTOU")
+ * where there is no counterparty, so only a value starting with a digit counts.
+ */
+const COUNTER_ACCOUNT_FIELDS = ['Číslo protiúčtu', '@other-account-number', 'counterAccount', 'middle'] as const;
+
+/**
+ * Recovers the counterparty account from a stored `rawData`. A row written
+ * before the other account had its number in Orbit (or by a source that sent
+ * the number in a field the importer did not read) can still be recognized as
+ * a transfer later, without re-importing anything.
+ */
+export function counterAccountFromRaw(rawData: unknown): string | null {
+  if (typeof rawData !== 'object' || rawData === null || Array.isArray(rawData)) return null;
+  const raw = rawData as Record<string, unknown>;
+
+  for (const field of COUNTER_ACCOUNT_FIELDS) {
+    const value = raw[field];
+    if (typeof value === 'string' && /^\s*\d/.test(value)) return value.trim();
+  }
+
+  return null;
+}
