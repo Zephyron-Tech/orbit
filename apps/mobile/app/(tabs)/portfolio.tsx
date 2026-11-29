@@ -237,7 +237,12 @@ export default function PortfolioScreen(): React.JSX.Element {
             ))}
           </View>
           {data.summary ? (
-            <Text className="text-sm text-ink-muted">Celkem napříč platformami: {formatMoney(data.summary.totalCzk, 'CZK')}</Text>
+            <Text className="text-sm text-ink-muted">
+              Celkem napříč platformami: {formatMoney(data.summary.totalCzk, 'CZK')}
+              {data.summary.totalPnlCzk === null
+                ? ''
+                : ` · zisk / ztráta ${Number(data.summary.totalPnlCzk) > 0 ? '+' : ''}${formatMoney(data.summary.totalPnlCzk, 'CZK')}${data.summary.pnlMissing.length > 0 ? ` (bez ${data.summary.pnlMissing.join(', ')})` : ''}`}
+            </Text>
           ) : null}
         </View>
       ) : null}

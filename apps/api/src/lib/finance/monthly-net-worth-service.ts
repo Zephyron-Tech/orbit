@@ -122,8 +122,12 @@ export async function rebuildMonthlyNetWorth(from: Date, to: Date): Promise<numb
 }
 
 export async function loadMonthlyNetWorthHistory(limit = 60): Promise<MonthlyNetWorthPoint[]> {
-  const rows = await prisma.monthlyNetWorthSnapshot.findMany({ orderBy: { month: 'desc' }, take: limit });
-  return rows.reverse().map((row) => ({
+  const rows = (await prisma.monthlyNetWorthSnapshot.findMany({ orderBy: { month: 'desc' }, take: limit })).reverse();
+  // Months before the first known balance are rebuilt as all-zero rows. They
+  // are not a net worth of zero, so a chart starting there would report the
+  // whole current worth as growth over the period.
+  const firstKnown = rows.findIndex((row) => !row.cashValue.isZero() || !row.investmentValue.isZero() || !row.liabilityValue.isZero());
+  return rows.slice(firstKnown === -1 ? rows.length : firstKnown).map((row) => ({
     month: row.month.toISOString().slice(0, 7),
     totalWorth: row.totalWorth.toNumber(),
     cashValue: row.cashValue.toNumber(),

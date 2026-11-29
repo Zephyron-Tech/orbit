@@ -43,6 +43,15 @@ export interface DashboardResponse {
   composition: { cashShare: number; investmentShare: number; liabilityShare: number };
   zeroCashAndInvestment: boolean;
   fixedIncome: string;
+  monthSummary: {
+    historyMonths: number;
+    income: { regular: string; oneTime: string; interest: string; other: string; total: string };
+    expenses: { total: string; byCategory: { key: string | null; categoryId: string | null; name: string; amount: string; average: string | null }[] };
+    invested: string;
+    net: string;
+    savingsRate: string | null;
+    recurringSavingsRate: string | null;
+  };
   credit: { utilization: string | null; used: string; limit: string; accountsCount: number };
   dca: { plansCount: number; unmatchedCount: number; overdueCount: number; pendingCount: number };
   insurance: {
@@ -432,7 +441,7 @@ export interface PortfolioResponse {
   accounts: PortfolioAccount[];
   selectedAccountId: string | null;
   /** Latest known value of every investment account, summed in CZK. */
-  summary: { totalCzk: string; accounts: { accountId: string; name: string; valueCzk: string | null; asOf: string | null }[] } | null;
+  summary: { totalCzk: string; totalPnlCzk: string | null; pnlMissing: string[]; accounts: { accountId: string; name: string; valueCzk: string | null; asOf: string | null; pnlCzk: string | null }[] } | null;
   snapshots: PortfolioSnapshot[];
 }
 

@@ -6,11 +6,15 @@ import { countIncompleteOrUnknown, findCheckpointIssues, isActionableTransfer, t
 import { findUnmatchedDcaPlans, splitOverdueDcaPlans } from '@orbit-api/lib/finance/dca';
 import { loadInsuranceOverview } from '@orbit-api/lib/finance/insurance-service';
 import { loadNetWorth } from '@orbit-api/lib/finance/net-worth-service';
+import { summarizeMonth, type SummaryTransaction } from '@orbit-api/lib/finance/month-summary';
 import { monthPeriod } from '@orbit-api/lib/finance/settlement';
 import { Prisma } from '@orbit-api/lib/generated/prisma/client';
 import { findCoverageGaps } from '@orbit-api/lib/import/coverage';
 import type { AuthEnv } from '@orbit-api/middleware/auth';
 import { requireAuth } from '@orbit-api/middleware/auth';
+
+/** Months before the selected one that category averages are taken over. */
+const SUMMARY_HISTORY_MONTHS = 3;
 
 function isPeriodKey(value: string | undefined): value is string {
   return !!value && /^\d{4}-\d{2}$/.test(value);
@@ -86,6 +90,7 @@ export const dashboard = new Hono<AuthEnv>()
       firstBankBatch,
       insuranceOverview,
       allTimeUnmatchedTransferRows,
+      summaryRows,
     ] = await Promise.all([
       prisma.transaction.findMany({
         where: { date: { gte: from, lt: to } },
@@ -149,6 +154,24 @@ export const dashboard = new Hono<AuthEnv>()
       prisma.transaction.findMany({
         where: { kind: { in: ['INTERNAL_TRANSFER', 'PENDING_TRANSFER'] }, transferId: null, transferDismissedAt: null },
         select: { date: true, account: { select: { provider: true } } },
+      }),
+      prisma.transaction.findMany({
+        where: {
+          date: { gte: new Date(Date.UTC(period.year, period.month - 1 - SUMMARY_HISTORY_MONTHS, 1)), lt: to },
+          kind: { in: ['NORMAL', 'INTERNAL_TRANSFER', 'PENDING_TRANSFER'] },
+          account: { includeInNetWorth: true },
+        },
+        select: {
+          id: true,
+          date: true,
+          kind: true,
+          amount: true,
+          amountCzk: true,
+          currency: true,
+          account: { select: { type: true } },
+          category: { select: { id: true, key: true, name: true } },
+          transfer: { select: { legs: { select: { id: true, account: { select: { type: true } } } } } },
+        },
       }),
     ]);
 
@@ -248,6 +271,38 @@ export const dashboard = new Hono<AuthEnv>()
       .at(-1) ?? null;
     const visibleMonths = months.filter((row) => !floorMonth || row.month >= floorMonth).map((row) => row.month);
 
+    const firstDataMonth = months.at(-1)?.month ?? periodKey;
+    const summaryInput = summaryRows.flatMap((row): (SummaryTransaction & { inMonth: boolean })[] => {
+      const amountCzk = row.currency === 'CZK' ? row.amount : row.amountCzk;
+      if (!amountCzk) return [];
+      const partner = row.transfer?.legs.find((leg) => leg.id !== row.id);
+      return [{
+        date: row.date,
+        kind: row.kind,
+        amountCzk,
+        accountIsInvestment: row.account.type === 'INVESTMENT',
+        categoryKey: row.category?.key ?? null,
+        categoryName: row.category?.name ?? null,
+        partnerIsInvestment: partner ? partner.account.type === 'INVESTMENT' : null,
+        inMonth: row.date >= from,
+      }];
+    });
+    // Months before the first imported transaction are not "zero spending";
+    // averaging over them would understate every category.
+    const historyStart = new Date(Date.UTC(period.year, period.month - 1 - SUMMARY_HISTORY_MONTHS, 1));
+    const firstData = new Date(`${firstDataMonth}-01T00:00:00.000Z`);
+    const windowStart = new Date(Math.max(historyStart.getTime(), firstData.getTime()));
+    const historyMonths = Math.max(
+      0,
+      Math.min(SUMMARY_HISTORY_MONTHS, (from.getUTCFullYear() - windowStart.getUTCFullYear()) * 12 + from.getUTCMonth() - windowStart.getUTCMonth()),
+    );
+    const categoryIdByKey = new Map(summaryRows.flatMap((row) => (row.category ? [[row.category.key, row.category.id] as const] : [])));
+    const monthSummary = summarizeMonth(
+      summaryInput.filter((row) => row.inMonth),
+      summaryInput.filter((row) => !row.inMonth && row.date >= firstData),
+      historyMonths,
+    );
+
     const actions = [
       { key: 'uncategorized', title: 'Nezařazené výdaje', count: uncategorizedExpenses, detail: 'Výdaje bez kategorie zkreslují pohled podle účelu.', href: `/transactions?period=${transactionPeriod}&uncategorized=1` },
       { key: 'unmatched-transfers', title: 'Nespárované převody v období', count: unmatchedTransfers, detail: unmatchedTransfers ? 'Bankovní nebo brokerové přesuny z vybraného měsíce čekají na protistranu.' : 'V tomto měsíci nezůstaly žádné jednostranné převody.', href: `/transactions?period=${transactionPeriod}&transfer=unmatched` },
@@ -276,6 +331,30 @@ export const dashboard = new Hono<AuthEnv>()
       composition: { cashShare, investmentShare, liabilityShare },
       zeroCashAndInvestment: assetValue.isZero(),
       fixedIncome: fixedIncome.toFixed(2),
+      monthSummary: {
+        historyMonths,
+        income: {
+          regular: monthSummary.income.regular.toFixed(2),
+          oneTime: monthSummary.income.oneTime.toFixed(2),
+          interest: monthSummary.income.interest.toFixed(2),
+          other: monthSummary.income.other.toFixed(2),
+          total: monthSummary.income.total.toFixed(2),
+        },
+        expenses: {
+          total: monthSummary.expenses.total.toFixed(2),
+          byCategory: monthSummary.expenses.byCategory.map((entry) => ({
+            key: entry.key,
+            categoryId: entry.key ? (categoryIdByKey.get(entry.key) ?? null) : null,
+            name: entry.name,
+            amount: entry.amount.toFixed(2),
+            average: entry.average?.toFixed(2) ?? null,
+          })),
+        },
+        invested: monthSummary.invested.toFixed(2),
+        net: monthSummary.net.toFixed(2),
+        savingsRate: monthSummary.savingsRate?.toFixed(1) ?? null,
+        recurringSavingsRate: monthSummary.recurringSavingsRate?.toFixed(1) ?? null,
+      },
       credit: { utilization: creditUtilization === null ? null : creditUtilization.toFixed(1), used: creditUsed.toFixed(2), limit: creditLimit.toFixed(2), accountsCount: creditAccounts.length },
       dca: { plansCount: investmentPlans.length, unmatchedCount: unmatchedDcaPlans.length, overdueCount: dcaOverduePlans.length, pendingCount: dcaPendingPlans.length },
       insurance: insuranceOverview,
