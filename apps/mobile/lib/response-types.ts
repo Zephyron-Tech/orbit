@@ -136,7 +136,7 @@ export interface TransactionRow {
   categoryId: string | null;
   bucketId: string | null;
   recurringExpenseId: string | null;
-  kind: 'NORMAL' | 'INTERNAL_TRANSFER' | 'PENDING_TRANSFER' | 'SETTLEMENT' | 'SPLIT_PARENT';
+  kind: 'NORMAL' | 'INTERNAL_TRANSFER' | 'PENDING_TRANSFER' | 'SETTLEMENT' | 'PASS_THROUGH' | 'SPLIT_PARENT';
   isShared: boolean;
   paidBy: 'ME' | 'PARTNER';
   myShareRatio: number | null;

@@ -148,14 +148,14 @@ export function confirmCreditRepaymentViaApi(creditTransactionId: string, source
 // Transactions
 // ---------------------------------------------------------------------------
 
-export type TransactionKind = 'NORMAL' | 'INTERNAL_TRANSFER' | 'PENDING_TRANSFER' | 'SETTLEMENT' | 'SPLIT_PARENT';
+export type TransactionKind = 'NORMAL' | 'INTERNAL_TRANSFER' | 'PENDING_TRANSFER' | 'SETTLEMENT' | 'PASS_THROUGH' | 'SPLIT_PARENT';
 
 export interface UpdateTransactionInput {
   id: string;
   categoryId: string | null;
   bucketId: string | null;
   recurringExpenseId: string | null;
-  kind: 'NORMAL' | 'INTERNAL_TRANSFER' | 'PENDING_TRANSFER' | 'SETTLEMENT';
+  kind: 'NORMAL' | 'INTERNAL_TRANSFER' | 'PENDING_TRANSFER' | 'SETTLEMENT' | 'PASS_THROUGH';
   isShared: boolean;
   paidBy: 'ME' | 'PARTNER';
   myShareRatio: number | null;

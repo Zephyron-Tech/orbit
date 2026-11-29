@@ -1,4 +1,5 @@
 import { prisma } from '@orbit-api/lib/db/prisma';
+import { findPassThroughPairs } from '@orbit-api/lib/finance/pass-through';
 import { matchTransfers } from '@orbit-api/lib/finance/transfer-matching';
 
 import { buildOwnAccountIndex, counterAccountFromRaw, isInternalTransfer } from './internal-transfers';
@@ -79,6 +80,9 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
       });
     }));
 
+    await pairPassThroughs(tx);
+    await categorizeTransferRows(tx);
+
     return { matched: result.pairs.length, ambiguous: result.ambiguous.length };
   });
 }
@@ -129,4 +133,33 @@ async function flagOwnAccountRows(tx: TransactionClient): Promise<void> {
   if (transferCategory) {
     await tx.transaction.updateMany({ where: { id: { in: flagged }, categoryId: null }, data: { categoryId: transferCategory.id } });
   }
+}
+
+/**
+ * Links money that only passed through (see `lib/finance/pass-through.ts`).
+ * A row a person already un-paired carries `transferDismissedAt` and is never
+ * offered again.
+ */
+async function pairPassThroughs(tx: TransactionClient): Promise<void> {
+  const rows = await tx.transaction.findMany({
+    where: { kind: 'NORMAL', transferId: null, transferDismissedAt: null, settlementId: null, parentId: null, isShared: false, amountCzk: { not: null } },
+    select: { id: true, accountId: true, date: true, amountCzk: true, merchant: true, description: true },
+  });
+  const pairs = findPassThroughPairs(rows.flatMap((row) => (row.amountCzk ? [{ ...row, amountCzk: row.amountCzk }] : [])));
+  if (pairs.length === 0) return;
+
+  for (const [inId, outId] of pairs) {
+    await tx.transfer.create({ data: { legs: { connect: [{ id: inId }, { id: outId }] } } });
+  }
+  await tx.transaction.updateMany({ where: { id: { in: pairs.flat() }, kind: 'NORMAL' }, data: { kind: 'PASS_THROUGH' } });
+}
+
+/** A transfer is a transfer: it should not sit among "Bez kategorie" waiting for a person. */
+async function categorizeTransferRows(tx: TransactionClient): Promise<void> {
+  const transferCategory = await tx.category.findUnique({ where: { key: 'transfer' }, select: { id: true } });
+  if (!transferCategory) return;
+  await tx.transaction.updateMany({
+    where: { kind: { in: ['INTERNAL_TRANSFER', 'PENDING_TRANSFER', 'PASS_THROUGH'] }, categoryId: null },
+    data: { categoryId: transferCategory.id },
+  });
 }
