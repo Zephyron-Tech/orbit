@@ -183,3 +183,58 @@ describe('matchTransfers cross-currency tolerance', () => {
     expect(new Set(result.ambiguous)).toEqual(new Set(['out', 'in1', 'in2']));
   });
 });
+
+describe('matchTransfers with unanchored partner rows', () => {
+  const unanchored = (id: string, accountId: string, date: string, amount: string, currency = 'CZK'): TransferCandidate => ({
+    ...candidate(id, accountId, date, amount, currency),
+    anchored: false,
+  });
+
+  it('pairs a flagged leg with an ordinary row that carries no counterparty account', () => {
+    const result = matchTransfers([
+      candidate('in', 't212', '2026-11-25T00:00:00Z', '7000'),
+      unanchored('out', 'main', '2026-11-25T00:00:00Z', '-7000'),
+    ]);
+
+    expect(result.pairs).toEqual([['out', 'in']]);
+  });
+
+  it('never pairs two unanchored rows with each other', () => {
+    const result = matchTransfers([
+      unanchored('out', 'a', '2026-11-25T00:00:00Z', '-7000'),
+      unanchored('in', 'b', '2026-11-25T00:00:00Z', '7000'),
+    ]);
+
+    expect(result.pairs).toEqual([]);
+  });
+
+  it('prefers the unanchored row nearest in date over a coincidence a day further away', () => {
+    const result = matchTransfers([
+      candidate('in', 't212', '2026-11-16T00:00:00Z', '1000'),
+      unanchored('bank', 'main', '2026-11-16T00:00:00Z', '-1000'),
+      unanchored('card', 'credit', '2026-11-15T00:00:00Z', '-1000'),
+    ]);
+
+    expect(result.pairs).toEqual([['bank', 'in']]);
+  });
+
+  it('abstains when two unanchored rows are equally near', () => {
+    const result = matchTransfers([
+      candidate('in', 't212', '2026-11-16T00:00:00Z', '1000'),
+      unanchored('before', 'main', '2026-11-15T00:00:00Z', '-1000'),
+      unanchored('after', 'credit', '2026-11-17T00:00:00Z', '-1000'),
+    ]);
+
+    expect(result.pairs).toEqual([]);
+    expect(result.ambiguous).toContain('in');
+  });
+
+  it('matches across currencies within the spread tolerance', () => {
+    const result = matchTransfers([
+      candidate('eur', 'eur', '2026-11-20T00:00:00Z', '-12234.5', 'EUR'),
+      unanchored('czk', 'main', '2026-11-20T00:00:00Z', '12207.45'),
+    ]);
+
+    expect(result.pairs).toEqual([['eur', 'czk']]);
+  });
+});

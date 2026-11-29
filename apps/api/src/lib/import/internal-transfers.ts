@@ -63,7 +63,9 @@ export function isInternalTransfer(counterAccount: string | null, ownAccounts: R
 
 /**
  * Moneta card/bank transfer text used for broker funding when no counter-account
- * is exported: "Trading 212" or "Portu Investice" in the payee text.
+ * is exported: "Trading 212", "T212", or a Portu payee in the payee text. A live
+ * sync row carries only the payee, and a person types "T212" or "Portu" as
+ * readily as the full name.
  */
 export function isBrokerFunding(merchant: string | null, description: string | null, amount: string): boolean {
   if (!amount.trim().startsWith('-')) return false;
@@ -71,5 +73,5 @@ export function isBrokerFunding(merchant: string | null, description: string | n
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase();
-  return /TRADING\s*212|PORTU\s*INVESTICE/.test(text);
+  return /TRADING\s*212|\bT212\b|\bPORTU\b/.test(text);
 }
