@@ -8,6 +8,7 @@ import {
   CaretUp,
   Funnel,
   MagnifyingGlass,
+  Sparkle,
   X,
 } from '@phosphor-icons/react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -45,6 +46,8 @@ export interface TransactionRow {
   kind: TransactionKind;
   parentId: string | null;
   transferCounterpartyAccount: string | null;
+  /** The Mac mini model's proposal, present only while the row has no category. */
+  categorySuggestion: { categoryId: string; confidence: number | null; reason: string | null } | null;
   isShared: boolean;
   paidBy: 'ME' | 'PARTNER';
   myShareRatio: number | null;
@@ -939,6 +942,21 @@ function TransactionRowView({
     </div>
   );
 
+  const suggestedCategory = draft.categoryId === null && draft.categorySuggestion ? categories.find((category) => category.id === draft.categorySuggestion?.categoryId && category.isActive !== false) : undefined;
+  const suggestion = suggestedCategory ? (
+    <button
+      type="button"
+      onClick={() => save({ categoryId: suggestedCategory.id })}
+      disabled={draft.isSettled || rowPending}
+      title={draft.categorySuggestion?.reason ? `Návrh AI: ${draft.categorySuggestion.reason}` : 'Návrh AI z Mac mini'}
+      className="mt-1.5 inline-flex max-w-48 items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-xs text-ink-muted hover:border-[var(--accent)] hover:text-ink"
+    >
+      <Sparkle size={12} aria-hidden="true" />
+      <span className="truncate">{suggestedCategory.name}</span>
+      <span className="sr-only">: přijmout návrh kategorie</span>
+    </button>
+  ) : null;
+
   if (layout === 'mobile') {
     return (
       <article className={`surface overflow-hidden ${expanded ? 'ring-1 ring-accent/25' : ''}`}>
@@ -971,6 +989,7 @@ function TransactionRowView({
                    ...categories.filter((category) => category.isActive !== false).map((category) => ({ value: category.id, label: category.name })),
                 ]}
               />
+              {suggestion}
               <button type="button" onClick={onToggleExpanded} aria-expanded={expanded} aria-controls={editorId} className="ui-button ui-button-ghost mt-3 w-full">
                 {expanded ? <CaretUp size={17} aria-hidden="true" /> : <CaretDown size={17} aria-hidden="true" />}
                 {expanded ? 'Skrýt podrobnosti' : 'Zobrazit a upravit podrobnosti'}
@@ -1010,6 +1029,7 @@ function TransactionRowView({
                 ...categories.filter((category) => category.isActive !== false).map((category) => ({ value: category.id, label: category.name })),
             ]}
           />
+          {suggestion}
         </td>
         <td className="px-3 py-3"><Badge tone={draft.kind === 'NORMAL' ? (draft.isShared ? 'info' : 'neutral') : 'warning'}>{status}</Badge></td>
         <td className="px-4 py-3 text-right">

@@ -6,6 +6,7 @@ import { ImportError, processCsvImport } from '@orbit-api/lib/import/process-csv
 import { FuelReceiptError, processFuelReceiptUpload, type FuelReceiptSummary } from '@orbit-api/lib/import/process-fuel-receipt';
 import { FuelTopUpImportError, processFuelTopUpsImport } from '@orbit-api/lib/import/process-fuel-topups';
 import { FuelImportError, processFuelXlsImport } from '@orbit-api/lib/import/process-fuel-xls';
+import { loadSuggestionQueue, saveSuggestions } from '@orbit-api/lib/import/category-suggestions-sync';
 import { MonetaSyncError, processMonetaSyncTransactions } from '@orbit-api/lib/import/process-moneta-sync';
 import { ingestionAuth } from '@orbit-api/middleware/ingestion-auth';
 
@@ -193,4 +194,33 @@ export const ingest = new Hono()
       console.error('Moneta sync ingest failed', error);
       return c.json({ error: 'Zpracování se nezdařilo' }, 500);
     }
+  })
+  /**
+   * Local-model categorizer on the Mac mini: the uncategorized expenses it
+   * should look at, with the household's categories and merchant examples.
+   */
+  .get('/categorizer/queue', ingestionAuth('CATEGORIZER_INGESTION_SECRET'), async (c) => {
+    const limit = z.coerce.number().int().min(1).max(100).catch(25).parse(c.req.query('limit'));
+    return c.json(await loadSuggestionQueue(limit));
+  })
+  /**
+   * The model's answers. Stored as suggestions only; a person accepts them.
+   * Every listed row is marked as asked, so an "unknown" is not asked again.
+   */
+  .post('/categorizer/suggestions', ingestionAuth('CATEGORIZER_INGESTION_SECRET'), async (c) => {
+    const bodySchema = z.object({
+      suggestions: z
+        .array(
+          z.object({
+            id: z.uuid(),
+            categoryKey: z.string().trim().min(1).max(64).nullable(),
+            confidence: z.number().min(0).max(1),
+            reason: z.string().max(500).nullable().optional().default(null),
+          }),
+        )
+        .max(100),
+    });
+    const parsedBody = bodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsedBody.success) return c.json({ error: parsedBody.error.issues[0]?.message ?? 'Neplatný požadavek' }, 400);
+    return c.json(await saveSuggestions(parsedBody.data.suggestions));
   });

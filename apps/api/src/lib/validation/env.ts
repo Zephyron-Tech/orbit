@@ -29,6 +29,11 @@ const envSchema = z.object({
   /// one bot it belongs to.
   MONETA_SYNC_INGESTION_SECRET: z.string().min(32),
 
+  /// Shared secret for the Mac mini's local-model categorizer, which reads
+  /// uncategorized expenses and posts category suggestions back. Separate
+  /// for the same reason as the other bot secrets.
+  CATEGORIZER_INGESTION_SECRET: z.string().min(32),
+
   /// Signing secret for the API's own access/refresh JWTs.
   AUTH_SECRET: z.string().min(32),
 
