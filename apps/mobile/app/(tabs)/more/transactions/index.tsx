@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ArrowsClockwiseIcon, CaretDownIcon, FunnelIcon, MagnifyingGlassIcon, TagIcon, XIcon } from 'phosphor-react-native';
+import { ArrowsClockwiseIcon, CaretDownIcon, FunnelIcon, MagnifyingGlassIcon, SparkleIcon, TagIcon, XIcon } from 'phosphor-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
@@ -47,6 +47,9 @@ function TransactionListItem({
   onToggleSelect,
   onDismissTransfer,
   dismissPending,
+  suggestionName,
+  onAcceptSuggestion,
+  acceptPending,
 }: {
   transaction: TransactionRow;
   onPress: () => void;
@@ -55,6 +58,10 @@ function TransactionListItem({
   onToggleSelect: () => void;
   onDismissTransfer?: () => void;
   dismissPending: boolean;
+  /** Name of the category the local model proposes; shown only on uncategorized rows. */
+  suggestionName?: string;
+  onAcceptSuggestion: () => void;
+  acceptPending: boolean;
 }): React.JSX.Element {
   const isExpense = transaction.amount.startsWith('-');
   const isUnmatchedTransfer = (transaction.kind === 'INTERNAL_TRANSFER' || transaction.kind === 'PENDING_TRANSFER') && transaction.transferCounterpartyAccount === null;
@@ -88,6 +95,18 @@ function TransactionListItem({
             className="mt-1 self-start rounded bg-warning-soft px-2 py-0.5"
           >
             <Text className="text-xs text-warning">{dismissPending ? 'Skrývám…' : 'Skrýt nespárovaný převod'}</Text>
+          </Pressable>
+        ) : null}
+        {suggestionName && !selectMode ? (
+          <Pressable
+            onPress={onAcceptSuggestion}
+            disabled={acceptPending}
+            accessibilityLabel={`Přijmout návrh kategorie ${suggestionName}`}
+            accessibilityRole="button"
+            className="mt-1 flex-row items-center gap-1 self-start rounded-full border border-dashed border-line-strong px-2 py-0.5 active:bg-accent-soft"
+          >
+            <SparkleIcon color={colors.accent} size={12} weight="fill" />
+            <Text className="text-xs text-ink-muted">{suggestionName}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -191,6 +210,8 @@ export default function TransactionsListScreen(): React.JSX.Element {
   const bulkCategorize = useBulkCategorize();
   const matchTransfers = useMatchTransfers();
   const dismissUnmatchedTransfer = useDismissUnmatchedTransfer();
+
+  const categoryNames = useMemo(() => new Map((data?.categories ?? []).map((category) => [category.id, category.name])), [data?.categories]);
 
   const activeFilterCount = [accountId, categoryId || uncategorized, shared, transferOnly].filter(Boolean).length;
 
@@ -364,6 +385,13 @@ export default function TransactionsListScreen(): React.JSX.Element {
             onToggleSelect={() => toggleSelect(item.id)}
             onDismissTransfer={transferOnly ? () => dismissUnmatchedTransfer.mutate(item.id) : undefined}
             dismissPending={dismissUnmatchedTransfer.isPending}
+            suggestionName={item.categoryId === null && item.categorySuggestion ? categoryNames.get(item.categorySuggestion.categoryId) : undefined}
+            onAcceptSuggestion={() => {
+              if (!item.categorySuggestion) return;
+              haptics.tapLight();
+              bulkCategorize.mutate({ ids: [item.id], categoryId: item.categorySuggestion.categoryId });
+            }}
+            acceptPending={bulkCategorize.isPending}
           />
         )}
         refreshControl={

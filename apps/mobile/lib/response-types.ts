@@ -144,6 +144,8 @@ export interface TransactionRow {
   isSettled: boolean;
   parentId: string | null;
   transferCounterpartyAccount: string | null;
+  /** The Mac mini model's proposal, present only while the row has no category. */
+  categorySuggestion: { categoryId: string; confidence: number | null; reason: string | null } | null;
 }
 
 export interface TransactionCategory {

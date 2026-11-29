@@ -23,6 +23,7 @@
     },
     "production": {
       "autoIncrement": true,
+      "ios": { "image": "macos-tahoe-26.6-xcode-27.2" },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.orbit.zephyron.tech",
         "DATABASE_URL": "postgresql://build:build@localhost:5432/build"

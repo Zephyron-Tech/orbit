@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { PlusIcon, XIcon } from 'phosphor-react-native';
+import { PlusIcon, SparkleIcon, XIcon } from 'phosphor-react-native';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 
@@ -18,6 +18,7 @@ import {
   useUpdateTransaction,
 } from '../../../../hooks/use-transactions';
 import type { SplitLineInput } from '../../../../hooks/use-transactions';
+import { colors } from '../../../../lib/colors';
 import { formatDate } from '../../../../lib/format-date';
 import { formatMoney } from '../../../../lib/format-money';
 import { haptics } from '../../../../lib/haptics';
@@ -135,14 +136,20 @@ export default function TransactionDetailScreen(): React.JSX.Element {
 
   const isExpense = transaction.amount.startsWith('-');
 
-  function handleSave(): void {
+  const suggestedCategory =
+    transaction.categoryId === null && transaction.categorySuggestion
+      ? listData?.categories.find((category) => category.id === transaction.categorySuggestion?.categoryId)
+      : undefined;
+
+  function handleSave(categoryOverride?: string): void {
     if (!transaction) return;
     setSaveError(null);
     setSaved(false);
+    if (categoryOverride) setCategoryId(categoryOverride);
     updateTransaction.mutate(
       {
         id: transaction.id,
-        categoryId,
+        categoryId: categoryOverride ?? categoryId,
         bucketId: transaction.bucketId,
         recurringExpenseId: transaction.recurringExpenseId,
         kind: transaction.kind === 'SPLIT_PARENT' ? 'NORMAL' : transaction.kind,
@@ -175,6 +182,18 @@ export default function TransactionDetailScreen(): React.JSX.Element {
         <View className="mt-4 gap-4">
           <View>
             <Text className="font-sans-medium mb-2 text-sm text-ink-muted">Kategorie</Text>
+            {suggestedCategory ? (
+              <View className="mb-3 gap-2 rounded-lg border border-accent/25 bg-accent-soft p-3">
+                <View className="flex-row items-center gap-1.5">
+                  <SparkleIcon color={colors.accent} size={14} weight="fill" />
+                  <Text className="font-sans-medium text-sm text-ink">Návrh AI: {suggestedCategory.name}</Text>
+                </View>
+                {transaction.categorySuggestion?.reason ? <Text className="text-xs text-ink-muted">{transaction.categorySuggestion.reason}</Text> : null}
+                <Button variant="primary" size="chip" loading={updateTransaction.isPending} onPress={() => handleSave(suggestedCategory.id)}>
+                  Přijmout
+                </Button>
+              </View>
+            ) : null}
             <View className="flex-row flex-wrap gap-2">
               {(listData?.categories ?? []).map((category) => (
                 <Pressable
@@ -226,7 +245,7 @@ export default function TransactionDetailScreen(): React.JSX.Element {
           {saveError ? <Text className="text-sm text-critical">{saveError}</Text> : null}
           {saved ? <Text className="text-sm text-positive">Uloženo.</Text> : null}
 
-          <Button variant="primary" loading={updateTransaction.isPending} onPress={handleSave}>
+          <Button variant="primary" loading={updateTransaction.isPending} onPress={() => handleSave()}>
             Uložit
           </Button>
 
