@@ -164,8 +164,9 @@ export default function PortfolioScreen(): React.JSX.Element {
 
   const latest = data.snapshots.at(-1) ?? null;
   const selectedAccount = data.accounts.find((account) => account.id === data.selectedAccountId) ?? null;
-  const isPortu = selectedAccount?.provider === 'PORTU' || selectedAccount?.provider === 'MANUAL';
-  const askDeposited = selectedAccount?.provider === 'MANUAL';
+  // Only Trading 212 has a live API; every other investment account is hand-kept.
+  const isPortu = selectedAccount !== null && selectedAccount !== undefined && selectedAccount.provider !== 'TRADING212';
+  const askDeposited = isPortu && selectedAccount?.provider !== 'PORTU';
   const currency = latest?.currency.trim().toUpperCase() ?? '';
   const parsed = latest ? parseSnapshotRawData(latest.rawData) : null;
   const unrealized = latest?.unrealizedPnl ? Number(latest.unrealizedPnl) : 0;

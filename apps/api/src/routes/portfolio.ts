@@ -117,8 +117,8 @@ export const portfolio = new Hono<AuthEnv>()
     if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Neplatná data' }, 400);
 
     const account = await prisma.account.findUnique({ where: { id: parsed.data.accountId } });
-    if (!account || account.type !== 'INVESTMENT' || (account.provider !== 'PORTU' && account.provider !== 'MANUAL')) {
-      return c.json({ error: 'Hodnotu lze zadat jen u ručně vedeného investičního účtu (Portu nebo Ruční evidence).' }, 400);
+    if (!account || account.type !== 'INVESTMENT' || account.provider === 'TRADING212') {
+      return c.json({ error: 'Hodnotu lze zadat jen u ručně vedeného investičního účtu; Trading 212 se načítá ze synchronizace.' }, 400);
     }
 
     const capturedAt = endOfDayUtc(new Date(`${parsed.data.day}T00:00:00.000Z`));
@@ -140,7 +140,8 @@ export const portfolio = new Hono<AuthEnv>()
     // A hand-kept account has no imported deposits to judge the value against,
     // so the typed-in total deposited yields the result at entry time. Portu
     // derives it on read instead (see GET /).
-    const deposited = account.provider === 'MANUAL' && parsed.data.deposited ? new Prisma.Decimal(parsed.data.deposited.replace(',', '.')) : null;
+    // Portu derives its deposits from imported movements; every other hand-kept account is told them.
+    const deposited = account.provider !== 'PORTU' && parsed.data.deposited ? new Prisma.Decimal(parsed.data.deposited.replace(',', '.')) : null;
     const resultFields = deposited ? { investedValue: balance, unrealizedPnl: balance.minus(deposited) } : {};
 
     await prisma.accountSnapshot.upsert({
