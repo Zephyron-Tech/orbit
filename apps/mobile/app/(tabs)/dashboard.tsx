@@ -19,6 +19,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Badge } from '../../components/badge';
 import { DashboardMetric } from '../../components/dashboard-metric';
 import { FadeInView } from '../../components/fade-in';
+import { MonthSummary } from '../../components/month-summary';
 import { ListSkeleton, SkeletonCard } from '../../components/skeleton';
 import { useDashboard } from '../../hooks/use-dashboard';
 import { colors } from '../../lib/colors';
@@ -184,6 +185,8 @@ export default function DashboardScreen(): React.JSX.Element {
         <Text className="font-sans-semibold mt-3 text-2xl text-ink">{data.cashInvestmentRatio === null ? 'Bez investic' : `${data.cashInvestmentRatio} : 1`}</Text>
         <Text className="mt-2 text-xs leading-relaxed text-ink-muted">Kreditní limity nejsou závazek ani součást hotovosti.</Text>
       </Pressable>
+
+      <MonthSummary data={data.monthSummary} />
 
       {/* Rezervy a krytí */}
       <View className="gap-1">

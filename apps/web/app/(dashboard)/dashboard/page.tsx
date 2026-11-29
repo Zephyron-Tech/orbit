@@ -17,6 +17,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { MonthPicker } from '@/components/dashboard/month-picker';
+import { MonthSummary, type MonthSummaryData } from '@/components/dashboard/month-summary';
 import { MoneyValue } from '@/components/ui/money-value';
 import { PageHeader, PageShell, SectionHeader } from '@/components/ui/page-container';
 import { Badge, StatusNotice } from '@/components/ui/status';
@@ -48,6 +49,7 @@ interface DashboardResponse {
   composition: { cashShare: number; investmentShare: number; liabilityShare: number };
   zeroCashAndInvestment: boolean;
   fixedIncome: string;
+  monthSummary: MonthSummaryData;
   credit: { utilization: string | null; used: string; limit: string; accountsCount: number };
   dca: { plansCount: number; unmatchedCount: number; overdueCount: number; pendingCount: number };
   insurance: { annualCostTotal: string; monthlyAccrualCost: string; upcomingRenewals: unknown[]; sinkingFundCovered: boolean; sinkingFundShortfall: string };
@@ -136,6 +138,8 @@ export default async function DashboardPage({
           </Link>
         </div>
       </section>
+
+      <MonthSummary data={data.monthSummary} transactionPeriod={data.period.transactionPeriod} />
 
       <section aria-labelledby="operations" className="flex flex-col gap-3">
         <SectionHeader title="Rezervy a krytí" description="Zdroje příjmů, dostupné rezervy a závazky mimo běžné fixní výdaje." />

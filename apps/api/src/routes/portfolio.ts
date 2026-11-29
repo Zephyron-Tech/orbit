@@ -42,18 +42,45 @@ export const portfolio = new Hono<AuthEnv>()
         prisma.accountSnapshot.findFirst({
           where: { accountId: account.id },
           orderBy: { capturedAt: 'desc' },
-          select: { balanceCzk: true, capturedAt: true },
+          select: { balance: true, balanceCzk: true, capturedAt: true, unrealizedPnl: true },
         }),
       ),
     );
+    // Portu reports no P/L; it is value minus what was paid in, as on its own screen.
+    const portuMovements = await prisma.transaction.findMany({
+      where: { accountId: { in: accounts.filter((account) => account.provider === 'PORTU').map((account) => account.id) }, kind: { not: 'SPLIT_PARENT' } },
+      select: { accountId: true, date: true, amount: true, currency: true },
+    });
+    const pnlCzkOf = (account: (typeof accounts)[number], snapshot: (typeof latestPerAccount)[number]): Prisma.Decimal | null => {
+      if (!snapshot?.balanceCzk) return null;
+      const pnl =
+        account.provider === 'PORTU'
+          ? (() => {
+              const movements = portuMovements.filter((row) => row.accountId === account.id && row.currency === account.currency);
+              return movements.length > 0 ? calculateInvestmentResult(snapshot.balance, movements, snapshot.capturedAt).result : null;
+            })()
+          : snapshot.unrealizedPnl;
+      if (pnl === null) return null;
+      // P/L is in the account's currency; convert at the snapshot's own rate.
+      return snapshot.balance.isZero() ? pnl : pnl.times(snapshot.balanceCzk).dividedBy(snapshot.balance);
+    };
+    const pnlPerAccount = accounts.map((account, index) => pnlCzkOf(account, latestPerAccount[index]));
     const summaryAccounts = accounts.map((account, index) => ({
       accountId: account.id,
       name: account.name,
       valueCzk: latestPerAccount[index]?.balanceCzk?.toString() ?? null,
       asOf: latestPerAccount[index]?.capturedAt.toISOString() ?? null,
+      pnlCzk: pnlPerAccount[index]?.toFixed(2) ?? null,
     }));
+    const knownPnl = pnlPerAccount.filter((pnl): pnl is Prisma.Decimal => pnl !== null);
+    const totalPnlCzk = knownPnl.reduce((sum, pnl) => sum.plus(pnl), new Prisma.Decimal(0));
     const totalCzk = latestPerAccount.reduce((sum, snapshot) => sum.plus(snapshot?.balanceCzk ?? 0), new Prisma.Decimal(0));
-    const summary = { totalCzk: totalCzk.toString(), accounts: summaryAccounts };
+    const summary = {
+      totalCzk: totalCzk.toString(),
+      totalPnlCzk: knownPnl.length > 0 ? totalPnlCzk.toFixed(2) : null,
+      pnlMissing: summaryAccounts.filter((account, index) => account.valueCzk !== null && pnlPerAccount[index] === null).map((account) => account.name),
+      accounts: summaryAccounts,
+    };
 
     const base = { accounts, selectedAccountId: selected?.id ?? null, summary };
     if (!selected) return c.json({ ...base, snapshots: [] });

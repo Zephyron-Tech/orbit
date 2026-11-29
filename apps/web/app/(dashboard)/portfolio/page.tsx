@@ -30,7 +30,7 @@ interface ApiSnapshot {
 interface ApiPortfolio {
   accounts: { id: string; name: string; provider: string; currency: string }[];
   selectedAccountId: string | null;
-  summary: { totalCzk: string; accounts: { accountId: string; name: string; valueCzk: string | null; asOf: string | null }[] } | null;
+  summary: { totalCzk: string; totalPnlCzk: string | null; pnlMissing: string[]; accounts: { accountId: string; name: string; valueCzk: string | null; asOf: string | null; pnlCzk: string | null }[] } | null;
   snapshots: ApiSnapshot[];
 }
 
@@ -218,7 +218,22 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
 
       {switcher}
       {summary && accounts.length > 1 ? (
-        <Metric label="Celkem napříč platformami" value={moneyFormatter('CZK').format(Number(summary.totalCzk))} detail="Poslední známá hodnota každého účtu v Kč" sensitive />
+        <Metric
+          label="Celkem napříč platformami"
+          value={moneyFormatter('CZK').format(Number(summary.totalCzk))}
+          detail={
+            summary.totalPnlCzk === null
+              ? 'Poslední známá hodnota každého účtu v Kč'
+              : (
+                  <>
+                    Zisk / ztráta{' '}
+                    <MoneyValue>{`${Number(summary.totalPnlCzk) > 0 ? '+' : ''}${moneyFormatter('CZK').format(Number(summary.totalPnlCzk))}`}</MoneyValue>
+                    {summary.pnlMissing.length > 0 ? ` (bez ${summary.pnlMissing.join(', ')})` : ''}
+                  </>
+                )
+          }
+          sensitive
+        />
       ) : null}
 
       {!isPortu && integrityIssues.length > 0 ? (
