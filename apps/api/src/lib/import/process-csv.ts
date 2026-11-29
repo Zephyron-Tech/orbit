@@ -417,13 +417,17 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
   const reconcileCandidatesBySignature = new Map<string, string[]>();
   const reconcileCandidatesByLooseKey = new Map<string, string[]>();
   let reconcileWindowIndex: ReturnType<typeof indexCandidates> = new Map();
+  // A statement with no references (a credit-card PDF) can only be matched
+  // against live-sync rows: two reference-less rows from two statements are
+  // just as likely to be two real, identical purchases.
+  let liveSyncWindowIndex: ReturnType<typeof indexCandidates> = new Map();
   const buildLooseKey = (date: Date, amount: string, currency: string): string =>
     [toBookingDay(date), toMinorUnits(amount), currency.trim().toUpperCase()].join('|');
 
-  if (hasReferencedRow) {
+  if (hasReferencedRow || hasReferenceLessRow) {
     const candidates = await prisma.transaction.findMany({
       where: { accountId: account.id, externalId: null, settlementId: null },
-      select: { id: true, date: true, amount: true, currency: true, merchant: true },
+      select: { id: true, date: true, amount: true, currency: true, merchant: true, source: true },
     });
     for (const row of candidates) {
       const amount = row.amount.toString();
@@ -437,9 +441,14 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
     // Last pass: the notification date and the bank booking date differ by a
     // day or two, so the same-day passes above miss the very payments they
     // exist for. See `window-match.ts`.
-    reconcileWindowIndex = indexCandidates(
-      candidates.map((row) => ({ id: row.id, date: row.date, amount: row.amount.toString(), currency: row.currency })),
-    );
+    const windowCandidates = candidates.map((row) => ({
+      id: row.id,
+      date: row.date,
+      amount: row.amount.toString(),
+      currency: row.currency,
+    }));
+    reconcileWindowIndex = indexCandidates(windowCandidates);
+    liveSyncWindowIndex = indexCandidates(windowCandidates.filter((_, index) => candidates[index]?.source === 'API'));
   }
 
   const seenInFile = new Set<string>();
@@ -488,6 +497,18 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
         seenInFile.add(entry.key);
         reconciledKeys.add(entry.key);
         reconciled.push({ existingId, transaction: entry.transaction, key: entry.key });
+        continue;
+      }
+    }
+
+    if (!entry.transaction.externalId?.trim()) {
+      const liveSyncTwin = findWindowMatch(liveSyncWindowIndex, entry.transaction, claimedForReconcile);
+
+      if (liveSyncTwin) {
+        claimedForReconcile.add(liveSyncTwin);
+        seenInFile.add(entry.key);
+        reconciledKeys.add(entry.key);
+        reconciled.push({ existingId: liveSyncTwin, transaction: entry.transaction, key: entry.key });
         continue;
       }
     }
