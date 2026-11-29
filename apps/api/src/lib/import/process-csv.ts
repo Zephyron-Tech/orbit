@@ -27,6 +27,7 @@ import { ensurePdfWorkerConfigured } from '@orbit-api/lib/parsers/pdf/pdf-worker
 import { recordBalanceCheckpoint, type CheckpointResult } from './checkpoints';
 import { buildOwnAccountIndex, isInternalTransfer, isBrokerFunding, normalizeAccountNumber } from './internal-transfers';
 import { matchPendingTransfers } from './transfer-sync';
+import { findWindowMatch, indexCandidates } from './window-match';
 import { buildRecurringMerchantIndex } from './recurring-matching';
 import { learnRecurringExpenseAliases } from './recurring-alias-worker';
 import { rebuildMonthlyNetWorth } from '@orbit-api/lib/finance/monthly-net-worth-service';
@@ -415,6 +416,7 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
   const hasReferencedRow = keyed.some(({ transaction }) => transaction.externalId?.trim());
   const reconcileCandidatesBySignature = new Map<string, string[]>();
   const reconcileCandidatesByLooseKey = new Map<string, string[]>();
+  let reconcileWindowIndex: ReturnType<typeof indexCandidates> = new Map();
   const buildLooseKey = (date: Date, amount: string, currency: string): string =>
     [toBookingDay(date), toMinorUnits(amount), currency.trim().toUpperCase()].join('|');
 
@@ -431,6 +433,13 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
       const looseKey = buildLooseKey(row.date, amount, row.currency);
       reconcileCandidatesByLooseKey.set(looseKey, [...(reconcileCandidatesByLooseKey.get(looseKey) ?? []), row.id]);
     }
+
+    // Last pass: the notification date and the bank booking date differ by a
+    // day or two, so the same-day passes above miss the very payments they
+    // exist for. See `window-match.ts`.
+    reconcileWindowIndex = indexCandidates(
+      candidates.map((row) => ({ id: row.id, date: row.date, amount: row.amount.toString(), currency: row.currency })),
+    );
   }
 
   const seenInFile = new Set<string>();
@@ -470,7 +479,9 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
       const unclaimedByLooseKey = (reconcileCandidatesByLooseKey.get(looseKey) ?? []).filter((id) => !claimedForReconcile.has(id));
 
       const existingId =
-        unclaimedBySignature.length === 1 ? unclaimedBySignature[0]! : unclaimedByLooseKey.length === 1 ? unclaimedByLooseKey[0]! : null;
+        unclaimedBySignature.length === 1 ? unclaimedBySignature[0]! : unclaimedByLooseKey.length === 1
+            ? unclaimedByLooseKey[0]!
+            : findWindowMatch(reconcileWindowIndex, entry.transaction, claimedForReconcile);
 
       if (existingId) {
         claimedForReconcile.add(existingId);
