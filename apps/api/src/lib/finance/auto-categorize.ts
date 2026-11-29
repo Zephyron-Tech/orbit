@@ -41,6 +41,7 @@ export interface CategoryRuleInput {
 
 export interface CategorizedRow {
   merchant: string | null;
+  counterAccount: string | null;
   categoryId: string;
   categoryKey: string;
 }
@@ -49,18 +50,40 @@ export interface CategorizationTarget {
   id: string;
   merchant: string | null;
   description: string | null;
+  /** Counterparty account recovered from the raw payload; names the payee when the merchant is a generic label. */
+  counterAccount: string | null;
   categoryId: string | null;
   /** True for rows of the import being processed: an explicit rule may replace the bank's category on them. */
   fresh: boolean;
 }
 
-export function ruleHaystack(merchant: string | null, description: string | null): string {
-  return ` ${normalizeMerchant(`${merchant ?? ''} ${description ?? ''}`)} `;
+function ruleHaystack(parts: readonly (string | null)[]): string {
+  return ` ${normalizeMerchant(parts.filter(Boolean).join(' '))} `;
 }
 
-/** Longest pattern wins, so "ALZA CZ" beats "ALZA" when both exist. */
-export function matchCategoryRule(rules: readonly CategoryRuleInput[], merchant: string | null, description: string | null): string | null {
-  const haystack = ruleHaystack(merchant, description);
+/**
+ * What identifies the payee for learning: the merchant, or the counterparty
+ * account when the merchant is only a bank label ("OKAMŽITÁ ÚHRADA" to the
+ * landlord's account every month).
+ */
+export function learningKey(merchant: string | null, counterAccount: string | null): string {
+  const key = normalizeMerchant(merchant);
+  if (key && !GENERIC_MERCHANTS.has(key)) return key;
+  const account = normalizeMerchant(counterAccount);
+  return account ? `UCET ${account}` : '';
+}
+
+/**
+ * Longest pattern wins, so "ALZA CZ" beats "ALZA" when both exist. A pattern
+ * may also be a counterparty account ("670100 2205220540 6210").
+ */
+export function matchCategoryRule(
+  rules: readonly CategoryRuleInput[],
+  merchant: string | null,
+  description: string | null,
+  counterAccount: string | null = null,
+): string | null {
+  const haystack = ruleHaystack([merchant, description, counterAccount]);
   let best: CategoryRuleInput | null = null;
 
   for (const rule of rules) {
@@ -78,8 +101,8 @@ export function learnMerchantCategories(history: readonly CategorizedRow[]): Map
 
   for (const row of history) {
     if (NON_LEARNABLE_CATEGORY_KEYS.has(row.categoryKey)) continue;
-    const key = normalizeMerchant(row.merchant);
-    if (!key || GENERIC_MERCHANTS.has(key)) continue;
+    const key = learningKey(row.merchant, row.counterAccount);
+    if (!key) continue;
     const previous = votes.get(key);
     if (previous === 'conflict') continue;
     if (previous && previous.categoryId !== row.categoryId) {
@@ -107,8 +130,8 @@ export function planCategorization(
 
   for (const target of targets) {
     if (target.categoryId !== null && !target.fresh) continue;
-    const ruled = matchCategoryRule(rules, target.merchant, target.description);
-    const next = ruled ?? (target.categoryId === null ? (learned.get(normalizeMerchant(target.merchant)) ?? null) : null);
+    const ruled = matchCategoryRule(rules, target.merchant, target.description, target.counterAccount);
+    const next = ruled ?? (target.categoryId === null ? (learned.get(learningKey(target.merchant, target.counterAccount)) ?? null) : null);
     if (next && next !== target.categoryId) plan.set(target.id, next);
   }
 

@@ -1,6 +1,8 @@
 import { prisma } from '@orbit-api/lib/db/prisma';
 import { learnMerchantCategories, planCategorization } from '@orbit-api/lib/finance/auto-categorize';
 
+import { counterAccountFromRaw } from './internal-transfers';
+
 /**
  * Database-facing wrapper around `lib/finance/auto-categorize.ts`. Safe to run
  * after every import and from cron: it only fills empty categories, except on
@@ -13,22 +15,22 @@ export async function autoCategorize(options: { importBatchId?: string | null } 
     prisma.categoryRule.findMany({ where: { category: { isActive: true } }, select: { pattern: true, categoryId: true } }),
     prisma.transaction.findMany({
       where: { ...eligible, categoryId: { not: null }, category: { isActive: true } },
-      select: { merchant: true, categoryId: true, category: { select: { key: true } } },
+      select: { merchant: true, rawData: true, categoryId: true, category: { select: { key: true } } },
     }),
     prisma.transaction.findMany({
       where: {
         ...eligible,
         OR: [{ categoryId: null }, ...(options.importBatchId ? [{ importBatchId: options.importBatchId }] : [])],
       },
-      select: { id: true, merchant: true, description: true, categoryId: true, importBatchId: true },
+      select: { id: true, merchant: true, description: true, rawData: true, categoryId: true, importBatchId: true },
     }),
   ]);
 
   const learned = learnMerchantCategories(
-    history.flatMap((row) => (row.categoryId && row.category ? [{ merchant: row.merchant, categoryId: row.categoryId, categoryKey: row.category.key }] : [])),
+    history.flatMap((row) => (row.categoryId && row.category ? [{ merchant: row.merchant, counterAccount: counterAccountFromRaw(row.rawData), categoryId: row.categoryId, categoryKey: row.category.key }] : [])),
   );
   const plan = planCategorization(
-    targets.map((row) => ({ ...row, fresh: options.importBatchId != null && row.importBatchId === options.importBatchId })),
+    targets.map((row) => ({ ...row, counterAccount: counterAccountFromRaw(row.rawData), fresh: options.importBatchId != null && row.importBatchId === options.importBatchId })),
     rules,
     learned,
   );
