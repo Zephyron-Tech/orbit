@@ -104,6 +104,16 @@ model Account {
   /// T212 account id. A CSV import is refused when this does not match the file.
   externalId String?
 
+  /// Account that payments into this one are sent to, when it differs from
+  /// `externalId`: a provider's shared collection account (Portu 76788295/2010)
+  /// or a pension fund's (NN 5005004433/0800). Never used for import binding.
+  paymentAccount String?
+  /// Variabilní symboly that pick this account out of several sharing one
+  /// counterparty account (a Portu portfolio number, an NN contract number).
+  /// When a counterparty account belongs to more than one account, only a
+  /// matching symbol decides; nothing is ever assigned to the first one.
+  paymentReferences String[] @default([])
+
   includeInNetWorth Boolean @default(true)
   isArchived        Boolean @default(false)
   /// Manual display order (accounts list, net-worth). Lower first; ties broken by name.
@@ -130,6 +140,7 @@ model Account {
   incomeSourceRules IncomeSourceRule[]
   dcaSourcePlans RecurringInvestmentPlan[] @relation("DcaSourceAccount")
   dcaBrokerPlans RecurringInvestmentPlan[] @relation("DcaBrokerAccount")
+  oneSidedTransfers Transfer[] @relation("TransferCounterpartAccount")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -302,6 +313,13 @@ model Transfer {
   matchedAt DateTime @default(now())
 
   legs Transaction[]
+
+  /// Set on a one-sided transfer: a single leg whose other side is an account
+  /// with no statements of its own (a pension fund, building savings, a Portu
+  /// portfolio kept by hand, a card paid off). Such a transfer is complete with
+  /// one leg and is never released as an orphan.
+  counterpartAccountId String?
+  counterpartAccount   Account? @relation("TransferCounterpartAccount", fields: [counterpartAccountId], references: [id], onDelete: Cascade)
 }
 
 /// Envelope reserve / sinking fund. Reduces free cash-flow.

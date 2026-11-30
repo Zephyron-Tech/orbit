@@ -170,7 +170,7 @@ export const dashboard = new Hono<AuthEnv>()
           currency: true,
           account: { select: { type: true } },
           category: { select: { id: true, key: true, name: true } },
-          transfer: { select: { legs: { select: { id: true, account: { select: { type: true } } } } } },
+          transfer: { select: { counterpartAccount: { select: { type: true } }, legs: { select: { id: true, account: { select: { type: true } } } } } },
         },
       }),
     ]);
@@ -283,7 +283,7 @@ export const dashboard = new Hono<AuthEnv>()
         accountIsInvestment: row.account.type === 'INVESTMENT',
         categoryKey: row.category?.key ?? null,
         categoryName: row.category?.name ?? null,
-        partnerIsInvestment: partner ? partner.account.type === 'INVESTMENT' : null,
+        partnerIsInvestment: partner ? partner.account.type === 'INVESTMENT' : row.transfer?.counterpartAccount ? row.transfer.counterpartAccount.type === 'INVESTMENT' : null,
         inMonth: row.date >= from,
       }];
     });

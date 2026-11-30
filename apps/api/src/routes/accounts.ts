@@ -8,6 +8,7 @@ import { loadNetWorth } from '@orbit-api/lib/finance/net-worth-service';
 import { rebuildMonthlyNetWorth } from '@orbit-api/lib/finance/monthly-net-worth-service';
 import { Prisma } from '@orbit-api/lib/generated/prisma/client';
 import { recordBalanceCheckpoint } from '@orbit-api/lib/import/checkpoints';
+import { matchPendingTransfers } from '@orbit-api/lib/import/transfer-sync';
 import type { AuthEnv } from '@orbit-api/middleware/auth';
 import { requireAuth } from '@orbit-api/middleware/auth';
 
@@ -33,6 +34,19 @@ const accountSchema = z
       .max(64)
       .transform((value) => value || null)
       .nullable(),
+    // Optional so an older client that never sends them keeps working.
+    paymentAccount: z
+      .string()
+      .trim()
+      .max(64)
+      .transform((value) => value || null)
+      .nullable()
+      .optional(),
+    paymentReferences: z
+      .array(z.string().trim().regex(/^\d{1,10}$/, 'Variabilní symbol má nejvýše 10 číslic'))
+      .max(20)
+      .transform((values) => [...new Set(values)])
+      .optional(),
     currency: z.string().trim().toUpperCase().length(3, 'Měna musí být tříznakový kód'),
     includeInNetWorth: z.boolean(),
     creditLimit: decimalString.nullable(),
@@ -58,6 +72,18 @@ const accountSchema = z
 
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
+/**
+ * Re-pairs history after the numbers or symbols payments are routed by
+ * changed. A failure leaves the account saved; the next import retries.
+ */
+async function rematchTransfersQuietly(): Promise<void> {
+  try {
+    await matchPendingTransfers();
+  } catch (error: unknown) {
+    console.error('Transfer matching failed after an account change', error);
+  }
 }
 
 function accountData(input: z.infer<typeof accountSchema>) {
@@ -120,6 +146,8 @@ export const accounts = new Hono<AuthEnv>()
         type: account.type,
         provider: account.provider,
         externalId: account.externalId,
+        paymentAccount: account.paymentAccount,
+        paymentReferences: account.paymentReferences,
         currency: account.currency,
         includeInNetWorth: account.includeInNetWorth,
         creditLimit: account.creditLimit?.toString() ?? null,
@@ -143,6 +171,7 @@ export const accounts = new Hono<AuthEnv>()
 
     try {
       const account = await prisma.account.create({ data: accountData(parsed.data) });
+      if (account.externalId || account.paymentAccount) await rematchTransfersQuietly();
       return c.json(account, 201);
     } catch (error: unknown) {
       if (isUniqueViolation(error)) {
@@ -159,7 +188,16 @@ export const accounts = new Hono<AuthEnv>()
     if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Neplatná data' }, 400);
 
     try {
+      const before = await prisma.account.findUnique({
+        where: { id: parsedId.data },
+        select: { externalId: true, paymentAccount: true, paymentReferences: true },
+      });
       const account = await prisma.account.update({ where: { id: parsedId.data }, data: accountData(parsed.data) });
+      const routingChanged =
+        before?.externalId !== account.externalId ||
+        before?.paymentAccount !== account.paymentAccount ||
+        before?.paymentReferences.join(',') !== account.paymentReferences.join(',');
+      if (routingChanged) await rematchTransfersQuietly();
       return c.json(account);
     } catch (error: unknown) {
       if (isUniqueViolation(error)) {
@@ -491,7 +529,9 @@ export const accounts = new Hono<AuthEnv>()
     const transferCategory = await prisma.category.findFirst({ where: { key: 'transfer', isActive: true }, select: { id: true } });
 
     await prisma.$transaction(async (tx) => {
-      const transfer = await tx.transfer.create({ data: { legs: { connect: [{ id: sourceId }] } } });
+      // One-sided: the card has no leg of its own for this payment. Naming it
+      // keeps the orphan cleanup in transfer-sync from releasing the payoff.
+      const transfer = await tx.transfer.create({ data: { counterpartAccountId: creditId, legs: { connect: [{ id: sourceId }] } } });
       await tx.transaction.update({ where: { id: sourceId }, data: { kind: 'INTERNAL_TRANSFER', transferId: transfer.id, categoryId: transferCategory?.id ?? null } });
     });
 

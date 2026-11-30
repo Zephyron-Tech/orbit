@@ -196,7 +196,7 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
   const categoryIds = await resolveCategoryIds(parsed);
   const otherAccounts = await prisma.account.findMany({
     where: { id: { not: account.id } },
-    select: { externalId: true },
+    select: { externalId: true, paymentAccount: true },
   });
   const ownAccountIndex = buildOwnAccountIndex(otherAccounts);
 

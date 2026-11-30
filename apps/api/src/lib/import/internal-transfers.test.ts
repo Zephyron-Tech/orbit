@@ -5,6 +5,8 @@ import {
   counterAccountFromRaw,
   isBrokerFunding,
   isInternalTransfer,
+  resolveTransferTarget,
+  variableSymbolFromRaw,
   normalizeAccountNumber,
 } from './internal-transfers';
 
@@ -81,5 +83,56 @@ describe('counterAccountFromRaw', () => {
   it('ignores a payload that is not an object', () => {
     expect(counterAccountFromRaw(null)).toBeNull();
     expect(counterAccountFromRaw(['284230042'])).toBeNull();
+  });
+});
+
+describe('resolveTransferTarget', () => {
+  const portfolio = { id: 'portfolio', externalId: null, paymentAccount: '76788295/2010', paymentReferences: ['21169680'] };
+  const housing = { id: 'housing', externalId: null, paymentAccount: '76788295/2010', paymentReferences: ['21333802'] };
+  const pension = { id: 'pension', externalId: '5005004433/0800', paymentAccount: null, paymentReferences: ['0246065338'] };
+  const savings = { id: 'savings', externalId: '284230042/0600', paymentAccount: null, paymentReferences: [] };
+  const accounts = [portfolio, housing, pension, savings];
+
+  it('lets the symbol pick one of two portfolios behind one collection account', () => {
+    expect(resolveTransferTarget('76788295/2010', '21333802', accounts)).toEqual({ status: 'resolved', accountId: 'housing' });
+    expect(resolveTransferTarget('76788295/2010', '21169680', accounts)).toEqual({ status: 'resolved', accountId: 'portfolio' });
+  });
+
+  it('ignores padding on the symbol', () => {
+    expect(resolveTransferTarget('5005004433/0800', '246065338', accounts)).toEqual({ status: 'resolved', accountId: 'pension' });
+  });
+
+  it('never assigns an unknown symbol to the first account', () => {
+    expect(resolveTransferTarget('76788295/2010', '60472258', accounts)).toEqual({ status: 'unresolved', accountIds: ['portfolio', 'housing'] });
+    expect(resolveTransferTarget('76788295/2010', null, accounts)).toEqual({ status: 'unresolved', accountIds: ['portfolio', 'housing'] });
+  });
+
+  it('does not guess when the only account behind the number expects another symbol', () => {
+    expect(resolveTransferTarget('5005004433/0800', '999', accounts)).toEqual({ status: 'unresolved', accountIds: ['pension'] });
+  });
+
+  it('keeps the plain account-number match for an account without symbols', () => {
+    expect(resolveTransferTarget('284230042', '123', accounts)).toEqual({ status: 'resolved', accountId: 'savings' });
+  });
+
+  it('says nothing about a counterparty that is not ours', () => {
+    expect(resolveTransferTarget('123456789/0100', '21333802', accounts)).toEqual({ status: 'none' });
+    expect(resolveTransferTarget(null, '21333802', accounts)).toEqual({ status: 'none' });
+  });
+});
+
+describe('variableSymbolFromRaw', () => {
+  it('reads the symbol from a CSV or live-sync row and from the XML statement', () => {
+    expect(variableSymbolFromRaw({ 'Variabilní Symbol': '21333802' })).toBe('21333802');
+    expect(variableSymbolFromRaw({ '@var-sym': '0246065338' })).toBe('0246065338');
+    expect(variableSymbolFromRaw({ 'Variabilní Symbol': '' })).toBeNull();
+    expect(variableSymbolFromRaw(null)).toBeNull();
+  });
+});
+
+describe('buildOwnAccountIndex with collection accounts', () => {
+  it('treats a payment to a collection account as a transfer', () => {
+    const index = buildOwnAccountIndex([{ externalId: null, paymentAccount: '76788295/2010' }]);
+    expect(isInternalTransfer('76788295/2010', index)).toBe(true);
   });
 });

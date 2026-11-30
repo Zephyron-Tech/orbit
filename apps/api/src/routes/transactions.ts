@@ -131,7 +131,7 @@ const transactionSelect = {
   suggestionConfidence: true,
   suggestionReason: true,
   account: { select: { name: true } },
-  transfer: { select: { legs: { select: { id: true, account: { select: { name: true } } } } } },
+  transfer: { select: { counterpartAccount: { select: { name: true } }, legs: { select: { id: true, account: { select: { name: true } } } } } },
 } as const;
 
 function serializeTransaction(transaction: Prisma.TransactionGetPayload<{ select: typeof transactionSelect }>) {
@@ -154,7 +154,8 @@ function serializeTransaction(transaction: Prisma.TransactionGetPayload<{ select
     notes: transaction.notes,
     isSettled: transaction.settlementId !== null,
     parentId: transaction.parentId,
-    transferCounterpartyAccount: transaction.transfer?.legs.find((leg) => leg.id !== transaction.id)?.account.name ?? null,
+    transferCounterpartyAccount:
+      transaction.transfer?.legs.find((leg) => leg.id !== transaction.id)?.account.name ?? transaction.transfer?.counterpartAccount?.name ?? null,
     // The local model's proposal, shown only while the row has no category.
     categorySuggestion:
       transaction.categoryId === null && transaction.suggestedCategoryId

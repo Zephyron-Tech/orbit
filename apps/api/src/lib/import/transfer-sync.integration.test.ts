@@ -21,10 +21,10 @@ let savingsAccountId = '';
 
 beforeEach(async () => {
   const current = await prisma.account.create({
-    data: { name: 'Transfer test current', type: 'CHECKING', provider: 'MONETA', externalId: 'transfer-test-cur' },
+    data: { name: 'Transfer test current', type: 'CHECKING', provider: 'MONETA', externalId: '990000001/0600' },
   });
   const savings = await prisma.account.create({
-    data: { name: 'Transfer test savings', type: 'SAVINGS', provider: 'MONETA', externalId: 'transfer-test-sav' },
+    data: { name: 'Transfer test savings', type: 'SAVINGS', provider: 'MONETA', externalId: '990000002/0600' },
   });
 
   currentAccountId = current.id;
@@ -143,7 +143,7 @@ describe('matchPendingTransfers', () => {
   it('re-flags NORMAL rows whose stored counterparty is now a known own account', async () => {
     await prisma.transaction.createMany({
       data: [
-        { ...leg(currentAccountId, '-14907.2', '2026-09-14T00:00:00Z', 'test-reflag-out'), kind: 'NORMAL', rawData: { 'Číslo protiúčtu': 'transfer-test-sav' } },
+        { ...leg(currentAccountId, '-14907.2', '2026-09-14T00:00:00Z', 'test-reflag-out'), kind: 'NORMAL', rawData: { 'Číslo protiúčtu': '990000002/0600' } },
         { ...leg(savingsAccountId, '14907.2', '2026-09-14T00:00:00Z', 'test-reflag-in'), kind: 'NORMAL', rawData: { middle: '0 card' } },
       ],
     });
@@ -174,5 +174,110 @@ describe('matchPendingTransfers', () => {
     const legs = await prisma.transaction.findMany({ where: { externalId: { in: ['test-orphan-out', 'test-orphan-in'] } } });
     expect(new Set(legs.map((row) => row.transferId)).size).toBe(1);
     expect(legs[0]?.transferId).not.toBeNull();
+  });
+});
+
+describe('matchPendingTransfers on shared collection accounts', () => {
+  const ids = { main: '', portfolio: '', housing: '', pension: '' };
+
+  beforeEach(async () => {
+    const main = await prisma.account.create({ data: { name: 'VS test main', type: 'CHECKING', provider: 'MANUAL', externalId: 'vs-test-main' } });
+    const portfolio = await prisma.account.create({
+      data: { name: 'VS test portfolio', type: 'INVESTMENT', provider: 'MANUAL', paymentAccount: '76788295/2010', paymentReferences: ['21169680'] },
+    });
+    const housing = await prisma.account.create({
+      data: { name: 'VS test housing', type: 'SAVINGS', provider: 'MANUAL', paymentAccount: '76788295/2010', paymentReferences: ['21333802'] },
+    });
+    const pension = await prisma.account.create({
+      data: { name: 'VS test pension', type: 'INVESTMENT', provider: 'MANUAL', externalId: 'vs-test-5005004433/0800', paymentAccount: '5005004433/0800', paymentReferences: ['0246065338'] },
+    });
+    // The portfolio has statements of its own; the other two do not.
+    await prisma.importBatch.create({ data: { provider: 'MANUAL', accountId: portfolio.id, filename: 'vs-test.csv', fileHash: `vs-test-${portfolio.id}`, status: 'COMPLETED' } });
+    Object.assign(ids, { main: main.id, portfolio: portfolio.id, housing: housing.id, pension: pension.id });
+  });
+
+  afterEach(async () => {
+    const accountIds = Object.values(ids);
+    await prisma.transaction.deleteMany({ where: { accountId: { in: accountIds } } });
+    await prisma.transfer.deleteMany({ where: { OR: [{ legs: { none: {} } }, { counterpartAccountId: { in: accountIds } }] } });
+    await prisma.account.deleteMany({ where: { id: { in: accountIds } } });
+  });
+
+  /** A Moneta payment from the main account, as imported: an ordinary row carrying the counterparty and symbol. */
+  function payment(ref: string, amount: string, counterAccount: string, variableSymbol: string, date = '2026-11-10T00:00:00Z') {
+    return {
+      ...leg(ids.main, amount, date, ref),
+      kind: 'NORMAL' as const,
+      merchant: 'OKAMŽITÁ ÚHRADA',
+      rawData: { 'Číslo protiúčtu': counterAccount, 'Variabilní Symbol': variableSymbol },
+    };
+  }
+
+  async function stateOf(ref: string) {
+    return prisma.transaction.findFirstOrThrow({
+      where: { externalId: ref },
+      select: { kind: true, transferId: true, transfer: { select: { counterpartAccountId: true, legs: { select: { accountId: true } } } } },
+    });
+  }
+
+  it('books a payment to the housing reserve as a one-sided transfer to it', async () => {
+    await prisma.transaction.create({ data: payment('vs-housing', '-4000', '76788295/2010', '21333802') });
+
+    const result = await matchPendingTransfers();
+    const row = await stateOf('vs-housing');
+
+    expect(result.oneSided).toBeGreaterThanOrEqual(1);
+    expect(row.kind).toBe('INTERNAL_TRANSFER');
+    expect(row.transfer?.counterpartAccountId).toBe(ids.housing);
+
+    // A one-sided transfer is complete; the next run must not release it as an orphan.
+    await matchPendingTransfers();
+    expect((await stateOf('vs-housing')).transfer?.counterpartAccountId).toBe(ids.housing);
+  });
+
+  it('pairs a payment to the first portfolio only with that portfolio', async () => {
+    await prisma.transaction.createMany({
+      data: [
+        payment('vs-portfolio', '-4000', '76788295/2010', '21169680'),
+        payment('vs-housing-same-amount', '-4000', '76788295/2010', '21333802'),
+        { ...leg(ids.portfolio, '4000', '2026-11-10T00:00:00Z', 'vs-portfolio-deposit'), kind: 'PENDING_TRANSFER' as const },
+      ],
+    });
+
+    await matchPendingTransfers();
+
+    const portfolioPayment = await stateOf('vs-portfolio');
+    expect(portfolioPayment.transfer?.legs.map((row) => row.accountId).sort()).toEqual([ids.main, ids.portfolio].sort());
+    expect((await stateOf('vs-housing-same-amount')).transfer?.counterpartAccountId).toBe(ids.housing);
+  });
+
+  it('books a pension contribution by its contract number', async () => {
+    await prisma.transaction.create({ data: payment('vs-pension', '-1700', '5005004433/0800', '0246065338') });
+
+    await matchPendingTransfers();
+
+    expect((await stateOf('vs-pension')).transfer?.counterpartAccountId).toBe(ids.pension);
+  });
+
+  it('leaves a payment with an unknown symbol for a person', async () => {
+    await prisma.transaction.create({ data: payment('vs-unknown', '-500', '76788295/2010', '99999999') });
+
+    await matchPendingTransfers();
+    const row = await stateOf('vs-unknown');
+
+    expect(row.kind).toBe('PENDING_TRANSFER');
+    expect(row.transferId).toBeNull();
+  });
+
+  it('re-routes history when a symbol moves to another account', async () => {
+    await prisma.transaction.create({ data: payment('vs-moved', '-4000', '76788295/2010', '21333802') });
+    await matchPendingTransfers();
+    expect((await stateOf('vs-moved')).transfer?.counterpartAccountId).toBe(ids.housing);
+
+    await prisma.account.update({ where: { id: ids.housing }, data: { paymentReferences: ['11111111'] } });
+    await prisma.account.update({ where: { id: ids.pension }, data: { paymentAccount: '76788295/2010', paymentReferences: ['0246065338', '21333802'] } });
+    await matchPendingTransfers();
+
+    expect((await stateOf('vs-moved')).transfer?.counterpartAccountId).toBe(ids.pension);
   });
 });
