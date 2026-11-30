@@ -57,6 +57,8 @@ const EMPTY: AccountInput = {
   type: 'SAVINGS',
   provider: 'MONETA',
   externalId: null,
+  paymentAccount: null,
+  paymentReferences: [],
   currency: 'CZK',
   includeInNetWorth: true,
   creditLimit: null,
@@ -163,6 +165,15 @@ export function AccountManager({ accounts, repaymentCandidates }: { accounts: Ac
               ) : null}
               {' · '}
               <span>{account.currency}</span>
+              {account.paymentAccount || account.paymentReferences.length > 0 ? (
+                <>
+                  {' · '}
+                  <span>
+                    Platby{account.paymentAccount ? ` na ${account.paymentAccount}` : ''}
+                    {account.paymentReferences.length > 0 ? `, VS ${account.paymentReferences.join(', ')}` : ''}
+                  </span>
+                </>
+              ) : null}
             </p>
              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-faint">
                <span>{formatTransactionCount(account.transactionCount)}</span>
@@ -499,6 +510,7 @@ function AccountForm({
   disabled: boolean;
 }): React.JSX.Element {
   const [values, setValues] = useState<AccountInput>(initial);
+  const [referencesText, setReferencesText] = useState(initial.paymentReferences.join(', '));
   const identifier = accountIdentifierCopy(values.provider);
 
   return (
@@ -563,6 +575,34 @@ function AccountForm({
             className="px-3 py-2"
           />
           <span className="ui-helper">{identifier.helper}</span>
+        </label>
+
+        <label className="ui-label min-w-0">
+          <span>Sběrný účet pro platby</span>
+          <input
+            value={values.paymentAccount ?? ''}
+            onChange={(event) => setValues({ ...values, paymentAccount: event.target.value || null })}
+            disabled={disabled}
+            placeholder="76788295/2010"
+            className="px-3 py-2"
+          />
+          <span className="ui-helper">Kam se na tento účet posílají peníze, pokud to není číslo účtu výše (Portu, penzijní fond).</span>
+        </label>
+
+        <label className="ui-label min-w-0">
+          <span>Variabilní symboly</span>
+          <input
+            value={referencesText}
+            onChange={(event) => {
+              setReferencesText(event.target.value);
+              setValues({ ...values, paymentReferences: event.target.value.split(/[\s,;]+/).filter(Boolean) });
+            }}
+            disabled={disabled}
+            inputMode="numeric"
+            placeholder="21333802"
+            className="px-3 py-2"
+          />
+          <span className="ui-helper">Odliší tento účet od dalších na stejném sběrném účtu. Víc symbolů oddělte čárkou.</span>
         </label>
 
         <label className="ui-label min-w-0">

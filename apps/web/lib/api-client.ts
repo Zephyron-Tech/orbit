@@ -61,6 +61,10 @@ export interface AccountInput {
   type: AccountType;
   provider: AccountProvider;
   externalId: string | null;
+  /** Shared collection account payments to this account are sent to (Portu, NN). */
+  paymentAccount: string | null;
+  /** Variabilní symboly that tell this account apart on a shared collection account. */
+  paymentReferences: string[];
   currency: string;
   includeInNetWorth: boolean;
   creditLimit: string | null;

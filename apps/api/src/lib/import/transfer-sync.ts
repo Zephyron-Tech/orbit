@@ -2,7 +2,15 @@ import { prisma } from '@orbit-api/lib/db/prisma';
 import { findPassThroughPairs } from '@orbit-api/lib/finance/pass-through';
 import { matchTransfers } from '@orbit-api/lib/finance/transfer-matching';
 
-import { buildOwnAccountIndex, counterAccountFromRaw, isInternalTransfer } from './internal-transfers';
+import {
+  buildOwnAccountIndex,
+  counterAccountFromRaw,
+  isInternalTransfer,
+  resolveTransferTarget,
+  type TransferTarget,
+  type TransferTargetAccount,
+  variableSymbolFromRaw,
+} from './internal-transfers';
 
 /**
  * Database-facing wrapper around the pure matcher in
@@ -14,6 +22,8 @@ import { buildOwnAccountIndex, counterAccountFromRaw, isInternalTransfer } from 
 export interface TransferSyncResult {
   matched: number;
   ambiguous: number;
+  /** Payments booked as one-sided transfers to an account without statements. */
+  oneSided: number;
 }
 
 export async function matchPendingTransfers(): Promise<TransferSyncResult> {
@@ -25,13 +35,29 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
     await releaseOrphanLegs(tx);
     await flagOwnAccountRows(tx);
 
+    const accounts = await loadTargetAccounts(tx);
+    const targetOf = (row: { accountId: string; rawData: unknown }): TransferTarget =>
+      resolveTransferTarget(
+        counterAccountFromRaw(row.rawData),
+        variableSymbolFromRaw(row.rawData),
+        accounts.filter((account) => account.id !== row.accountId),
+      );
+    await releaseMisroutedTransfers(tx, targetOf);
+
     const candidates = await tx.transaction.findMany({
       where: { kind: { in: ['INTERNAL_TRANSFER', 'PENDING_TRANSFER'] }, transferId: null, amountCzk: { not: null } },
-      select: { id: true, accountId: true, date: true, amountCzk: true, currency: true, kind: true },
+      select: { id: true, accountId: true, date: true, amountCzk: true, currency: true, kind: true, rawData: true },
     });
     const anchored = candidates.flatMap((candidate) =>
       candidate.amountCzk
-        ? [{ id: candidate.id, accountId: candidate.accountId, date: candidate.date, amountCzk: candidate.amountCzk, currency: candidate.currency }]
+        ? [{
+            id: candidate.id,
+            accountId: candidate.accountId,
+            date: candidate.date,
+            amountCzk: candidate.amountCzk,
+            currency: candidate.currency,
+            allowedPartnerAccountIds: allowedPartners(targetOf(candidate)),
+          }]
         : [],
     );
 
@@ -80,14 +106,97 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
       });
     }));
 
+    const oneSided = await bookOneSidedTransfers(tx, accounts, targetOf);
     await pairPassThroughs(tx);
     await categorizeTransferRows(tx);
 
-    return { matched: result.pairs.length, ambiguous: result.ambiguous.length };
+    return { matched: result.pairs.length, ambiguous: result.ambiguous.length, oneSided };
   });
 }
 
 type TransactionClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+interface SyncTargetAccount extends TransferTargetAccount {
+  /** False for an account Orbit never imported a statement for. */
+  hasStatements: boolean;
+}
+
+async function loadTargetAccounts(tx: TransactionClient): Promise<SyncTargetAccount[]> {
+  const rows = await tx.account.findMany({
+    select: { id: true, externalId: true, paymentAccount: true, paymentReferences: true, _count: { select: { importBatches: true } } },
+  });
+  return rows.map(({ _count, ...account }) => ({ ...account, hasStatements: _count.importBatches > 0 }));
+}
+
+function allowedPartners(target: TransferTarget): ReadonlySet<string> | undefined {
+  if (target.status === 'resolved') return new Set([target.accountId]);
+  if (target.status === 'unresolved') return new Set(target.accountIds);
+  return undefined;
+}
+
+/**
+ * Undoes a transfer whose payment now points elsewhere: a Variabilní symbol
+ * was added or changed, or a second account came to share the collection
+ * account. Its legs go back to waiting and are matched again below, so
+ * history follows the accounts' current symbols without a separate backfill.
+ */
+async function releaseMisroutedTransfers(tx: TransactionClient, targetOf: (row: { accountId: string; rawData: unknown }) => TransferTarget): Promise<void> {
+  const rows = await tx.transaction.findMany({
+    where: { kind: { in: ['INTERNAL_TRANSFER', 'PENDING_TRANSFER'] }, transferId: { not: null } },
+    select: {
+      id: true,
+      accountId: true,
+      rawData: true,
+      transferId: true,
+      transfer: { select: { counterpartAccountId: true, legs: { select: { id: true, accountId: true } } } },
+    },
+  });
+
+  const misrouted = rows.filter((row) => {
+    const allowed = allowedPartners(targetOf(row));
+    if (!allowed || !row.transfer) return false;
+    const partners = row.transfer.counterpartAccountId
+      ? [row.transfer.counterpartAccountId]
+      : row.transfer.legs.filter((leg) => leg.id !== row.id).map((leg) => leg.accountId);
+    return partners.some((accountId) => !allowed.has(accountId));
+  });
+  if (misrouted.length === 0) return;
+
+  const transferIds = [...new Set(misrouted.flatMap((row) => (row.transferId ? [row.transferId] : [])))];
+  await tx.transaction.updateMany({ where: { transferId: { in: transferIds } }, data: { transferId: null, kind: 'PENDING_TRANSFER' } });
+  await tx.transfer.deleteMany({ where: { id: { in: transferIds } } });
+}
+
+/**
+ * A payment to an account that has no statements in Orbit (a pension fund,
+ * building savings, a Portu portfolio tracked by hand) never gets a second
+ * leg to pair with. When its counterparty account and symbol name exactly one
+ * such account, it is booked as a one-sided transfer to it: a transfer, not
+ * spending, and not left in the Action centre. An unresolved one stays there.
+ */
+async function bookOneSidedTransfers(
+  tx: TransactionClient,
+  accounts: readonly SyncTargetAccount[],
+  targetOf: (row: { accountId: string; rawData: unknown }) => TransferTarget,
+): Promise<number> {
+  const withoutStatements = new Set(accounts.filter((account) => !account.hasStatements).map((account) => account.id));
+  if (withoutStatements.size === 0) return 0;
+
+  const rows = await tx.transaction.findMany({
+    where: { kind: { in: ['INTERNAL_TRANSFER', 'PENDING_TRANSFER'] }, transferId: null, transferDismissedAt: null },
+    select: { id: true, accountId: true, rawData: true },
+  });
+
+  let booked = 0;
+  for (const row of rows) {
+    const target = targetOf(row);
+    if (target.status !== 'resolved' || !withoutStatements.has(target.accountId)) continue;
+    await tx.transfer.create({ data: { counterpartAccountId: target.accountId, legs: { connect: [{ id: row.id }] } } });
+    await tx.transaction.update({ where: { id: row.id }, data: { kind: 'INTERNAL_TRANSFER' } });
+    booked += 1;
+  }
+  return booked;
+}
 
 /**
  * A Transfer with one leg left (its partner was deleted, e.g. as a duplicate)
@@ -95,8 +204,11 @@ type TransactionClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0
  * rows are candidates. Free the survivor so it can pair again.
  */
 async function releaseOrphanLegs(tx: TransactionClient): Promise<void> {
+  // A one-sided transfer (`counterpartAccountId`) is complete with one leg.
   const orphans = await tx.$queryRaw<{ transferId: string }[]>`
-    SELECT "transferId" FROM "Transaction" WHERE "transferId" IS NOT NULL GROUP BY "transferId" HAVING COUNT(*) < 2`;
+    SELECT t."transferId" FROM "Transaction" t JOIN "Transfer" tr ON tr.id = t."transferId"
+    WHERE tr."counterpartAccountId" IS NULL
+    GROUP BY t."transferId" HAVING COUNT(*) < 2`;
   if (orphans.length === 0) return;
   const ids = orphans.map((row) => row.transferId);
   await tx.transaction.updateMany({ where: { transferId: { in: ids } }, data: { transferId: null } });
@@ -112,7 +224,7 @@ async function releaseOrphanLegs(tx: TransactionClient): Promise<void> {
  * people and are never touched.
  */
 async function flagOwnAccountRows(tx: TransactionClient): Promise<void> {
-  const accounts = await tx.account.findMany({ select: { id: true, externalId: true } });
+  const accounts = await tx.account.findMany({ select: { id: true, externalId: true, paymentAccount: true } });
   const indexByAccount = new Map(
     accounts.map((account) => [account.id, buildOwnAccountIndex(accounts.filter((other) => other.id !== account.id))]),
   );

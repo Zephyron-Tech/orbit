@@ -11,6 +11,16 @@ function candidate(id: string, accountId: string, date: string, amount: string, 
 }
 
 describe('matchTransfers', () => {
+  it('pairs a payment only with a deposit on the account its symbol names', () => {
+    const payment = { ...candidate('pay', 'main', '2026-11-05T00:00:00Z', '-4000'), allowedPartnerAccountIds: new Set(['housing']) };
+    const result = matchTransfers([payment, candidate('portfolio-in', 'portfolio', '2026-11-05T00:00:00Z', '4000')]);
+
+    expect(result.pairs).toEqual([]);
+    expect(
+      matchTransfers([payment, candidate('portfolio-in', 'portfolio', '2026-11-05T00:00:00Z', '4000'), candidate('housing-in', 'housing', '2026-11-06T00:00:00Z', '4000')]).pairs,
+    ).toEqual([['pay', 'housing-in']]);
+  });
+
   it('matches the real July case: savings out, current in', () => {
     const result = matchTransfers([
       candidate('out', 'savings', '2026-07-15T00:00:00Z', '-13700'),

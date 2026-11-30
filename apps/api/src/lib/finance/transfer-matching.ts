@@ -40,6 +40,13 @@ export interface TransferCandidate {
    * the same amount on two accounts is, on its own, no evidence of anything.
    */
   anchored?: boolean;
+  /**
+   * The accounts this leg may pair with, when its counterparty account and
+   * Variabilní symbol narrowed that down (see `resolveTransferTarget`).
+   * A payment to a shared Portu collection account must not pair with a
+   * deposit into the other portfolio just because the amounts agree.
+   */
+  allowedPartnerAccountIds?: ReadonlySet<string>;
 }
 
 /**
@@ -52,6 +59,11 @@ export interface TransferCandidate {
 const FX_SPREAD_TOLERANCE = 0.02;
 
 const isAnchored = (candidate: TransferCandidate): boolean => candidate.anchored !== false;
+
+const accepts = (leg: TransferCandidate, partner: TransferCandidate): boolean =>
+  leg.allowedPartnerAccountIds === undefined || leg.allowedPartnerAccountIds.has(partner.accountId);
+
+const mayPair = (a: TransferCandidate, b: TransferCandidate): boolean => accepts(a, b) && accepts(b, a);
 
 /**
  * Narrows a multi-way match when it involves unanchored rows: the one nearest
@@ -125,6 +137,7 @@ export function matchTransfers(
         (isAnchored(outgoing) || isAnchored(candidate)) &&
         !consumed.has(candidate.id) &&
         candidate.accountId !== outgoing.accountId &&
+        mayPair(outgoing, candidate) &&
         amountsMatch(outgoing, candidate, target) &&
         Math.abs(candidate.date.getTime() - outgoing.date.getTime()) <= windowMs,
     );
@@ -160,6 +173,7 @@ export function matchTransfers(
         (isAnchored(incoming) || isAnchored(candidate)) &&
         !consumed.has(candidate.id) &&
         candidate.accountId !== incoming.accountId &&
+        mayPair(incoming, candidate) &&
         amountsMatch(incoming, candidate, reverseTarget) &&
         Math.abs(candidate.date.getTime() - incoming.date.getTime()) <= windowMs,
     );

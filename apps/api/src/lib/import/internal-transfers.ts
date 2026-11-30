@@ -29,19 +29,79 @@ export function normalizeAccountNumber(value: string): string {
   return withoutPrefix.replace(/^0+(?=\d)/, '');
 }
 
+export interface OwnAccountNumbers {
+  externalId: string | null;
+  /** A shared collection account payments to this account go to (see `Account.paymentAccount`). */
+  paymentAccount?: string | null;
+}
+
+/** The account numbers a payment to this account can be sent to. */
+function accountNumbersOf(account: OwnAccountNumbers): string[] {
+  return [account.externalId, account.paymentAccount ?? null].flatMap((value) => {
+    const normalized = value ? normalizeAccountNumber(value) : '';
+    return normalized ? [normalized] : [];
+  });
+}
+
 /** Builds the set of account numbers Orbit knows about. */
-export function buildOwnAccountIndex(accounts: readonly { externalId: string | null }[]): Set<string> {
-  const index = new Set<string>();
+export function buildOwnAccountIndex(accounts: readonly OwnAccountNumbers[]): Set<string> {
+  return new Set(accounts.flatMap(accountNumbersOf));
+}
 
-  for (const account of accounts) {
-    const normalized = account.externalId ? normalizeAccountNumber(account.externalId) : '';
+/** "0246065338" and "246065338" are one symbol; banks pad it either way. */
+export function normalizePaymentReference(value: string): string {
+  return value.replace(/\s/g, '').replace(/^0+(?=\d)/, '');
+}
 
-    if (normalized) {
-      index.add(normalized);
-    }
-  }
+export interface TransferTargetAccount extends OwnAccountNumbers {
+  id: string;
+  paymentReferences: readonly string[];
+}
 
-  return index;
+export type TransferTarget =
+  /** The counterparty is none of our accounts. */
+  | { status: 'none' }
+  /** Exactly one account fits. */
+  | { status: 'resolved'; accountId: string }
+  /**
+   * The counterparty is ours, but the symbol does not say which account: a
+   * shared collection account with an unknown or missing symbol. Left for a
+   * person; only a statement leg on one of `accountIds` may still pair it.
+   */
+  | { status: 'unresolved'; accountIds: string[] };
+
+/**
+ * Which of our accounts a payment went to. Several products of one provider
+ * (two Portu portfolios, NN's pension and DIP) share one collection account
+ * and differ only in the Variabilní symbol:
+ *
+ * - one account behind the number and no symbols on it: that account, as before;
+ * - otherwise the symbol decides, and a symbol no account claims decides nothing.
+ *
+ * `accounts` must exclude the account the payment was made from.
+ */
+export function resolveTransferTarget(
+  counterAccount: string | null,
+  variableSymbol: string | null,
+  accounts: readonly TransferTargetAccount[],
+): TransferTarget {
+  const number = counterAccount ? normalizeAccountNumber(counterAccount) : '';
+  if (!number) return { status: 'none' };
+
+  const candidates = accounts.filter((account) => accountNumbersOf(account).includes(number));
+  if (candidates.length === 0) return { status: 'none' };
+
+  const only = candidates[0];
+  if (candidates.length === 1 && only && only.paymentReferences.length === 0) return { status: 'resolved', accountId: only.id };
+
+  const symbol = variableSymbol ? normalizePaymentReference(variableSymbol) : '';
+  const bySymbol = symbol
+    ? candidates.filter((account) => account.paymentReferences.some((reference) => normalizePaymentReference(reference) === symbol))
+    : [];
+  const match = bySymbol[0];
+  if (bySymbol.length === 1 && match) return { status: 'resolved', accountId: match.id };
+
+  return { status: 'unresolved', accountIds: (bySymbol.length > 1 ? bySymbol : candidates).map((account) => account.id) };
 }
 
 /**
@@ -97,6 +157,21 @@ export function counterAccountFromRaw(rawData: unknown): string | null {
   for (const field of COUNTER_ACCOUNT_FIELDS) {
     const value = raw[field];
     if (typeof value === 'string' && /^\s*\d/.test(value)) return value.trim();
+  }
+
+  return null;
+}
+
+/** Raw-payload fields that hold the Variabilní symbol: Moneta CSV and live sync, Moneta XML. */
+const VARIABLE_SYMBOL_FIELDS = ['Variabilní Symbol', '@var-sym', 'variableSymbol'] as const;
+
+export function variableSymbolFromRaw(rawData: unknown): string | null {
+  if (typeof rawData !== 'object' || rawData === null || Array.isArray(rawData)) return null;
+  const raw = rawData as Record<string, unknown>;
+
+  for (const field of VARIABLE_SYMBOL_FIELDS) {
+    const value = raw[field];
+    if (typeof value === 'string' && /\d/.test(value)) return value.trim();
   }
 
   return null;
