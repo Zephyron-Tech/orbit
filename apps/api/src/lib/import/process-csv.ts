@@ -422,6 +422,13 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
   // against live-sync rows: two reference-less rows from two statements are
   // just as likely to be two real, identical purchases.
   let liveSyncWindowIndex: ReturnType<typeof indexCandidates> = new Map();
+  // ...and against rows another channel already recorded with a reference
+  // (a CSV export, a live-sync row a CSV already reconciled). The card PDF
+  // dates a payment by when it was posted, a day or three after the CSV's
+  // "Datum uskutečnění", so the exact-day signature above misses it and the
+  // whole month landed twice. Such a twin is only skipped, never rewritten:
+  // the referenced row is the richer record.
+  let referencedWindowIndex: ReturnType<typeof indexCandidates> = new Map();
   const buildLooseKey = (date: Date, amount: string, currency: string): string =>
     [toBookingDay(date), toMinorUnits(amount), currency.trim().toUpperCase()].join('|');
 
@@ -450,6 +457,16 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
     }));
     reconcileWindowIndex = indexCandidates(windowCandidates);
     liveSyncWindowIndex = indexCandidates(windowCandidates.filter((_, index) => candidates[index]?.source === 'API'));
+  }
+
+  if (hasReferenceLessRow) {
+    const referenced = await prisma.transaction.findMany({
+      // A card PDF stores its missing reference as '', not null: another
+      // statement's row is no evidence (two equal purchases are real).
+      where: { accountId: account.id, parentId: null, AND: [{ externalId: { not: null } }, { externalId: { not: '' } }] },
+      select: { id: true, date: true, amount: true, currency: true },
+    });
+    referencedWindowIndex = indexCandidates(referenced.map((row) => ({ id: row.id, date: row.date, amount: row.amount.toString(), currency: row.currency })));
   }
 
   const seenInFile = new Set<string>();
@@ -510,6 +527,15 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
         seenInFile.add(entry.key);
         reconciledKeys.add(entry.key);
         reconciled.push({ existingId: liveSyncTwin, transaction: entry.transaction, key: entry.key });
+        continue;
+      }
+
+      const referencedTwin = findWindowMatch(referencedWindowIndex, entry.transaction, claimedForReconcile);
+
+      if (referencedTwin) {
+        claimedForReconcile.add(referencedTwin);
+        seenInFile.add(entry.key);
+        skipped += 1;
         continue;
       }
     }
