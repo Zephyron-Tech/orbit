@@ -80,6 +80,20 @@ describe('card PDF after the card CSV', () => {
     expect(await prisma.transaction.count({ where: { accountId, amount: '-128.50' } })).toBe(1);
   });
 
+  it('prefers the same merchant when two equal amounts are a day away either side', async () => {
+    await prisma.transaction.createMany({
+      data: [
+        csvRow('ref-globdata', '2026-08-27', '-10.00', 'GLOBDAT*GLOBDATA a.s.  Praha 1'),
+        csvRow('ref-parking', '2026-08-29', '-10.00', 'parkovani Plzen'),
+      ],
+    });
+
+    const summary = await processCsvImport({ bytes: PDF_BYTES, filename: 'SCC_1010774842_20260831.pdf', accountId, dryRun: false });
+
+    expect(summary.skipped).toBe(1);
+    expect(await prisma.transaction.count({ where: { accountId, amount: '-10.00' } })).toBe(2);
+  });
+
   it('still inserts every row when no other channel recorded the month', async () => {
     const summary = await processCsvImport({ bytes: PDF_BYTES, filename: 'SCC_1010774842_20260831.pdf', accountId, dryRun: false });
 

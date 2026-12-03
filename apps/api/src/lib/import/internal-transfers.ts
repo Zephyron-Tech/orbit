@@ -85,8 +85,19 @@ export function resolveTransferTarget(
   variableSymbol: string | null,
   accounts: readonly TransferTargetAccount[],
 ): TransferTarget {
+  const symbol = variableSymbol ? normalizePaymentReference(variableSymbol) : '';
+  const claims = (account: TransferTargetAccount): boolean =>
+    symbol !== '' && account.paymentReferences.some((reference) => normalizePaymentReference(reference) === symbol);
   const number = counterAccount ? normalizeAccountNumber(counterAccount) : '';
-  if (!number) return { status: 'none' };
+
+  // A row from the e-mail fallback has no counterparty account, only the
+  // symbol in its text. A symbol one of our accounts claims is ours alone
+  // (a portfolio or contract number), so it is enough on its own.
+  if (!number) {
+    const claimed = accounts.filter(claims);
+    const match = claimed[0];
+    return claimed.length === 1 && match ? { status: 'resolved', accountId: match.id } : { status: 'none' };
+  }
 
   const candidates = accounts.filter((account) => accountNumbersOf(account).includes(number));
   if (candidates.length === 0) return { status: 'none' };
@@ -94,10 +105,7 @@ export function resolveTransferTarget(
   const only = candidates[0];
   if (candidates.length === 1 && only && only.paymentReferences.length === 0) return { status: 'resolved', accountId: only.id };
 
-  const symbol = variableSymbol ? normalizePaymentReference(variableSymbol) : '';
-  const bySymbol = symbol
-    ? candidates.filter((account) => account.paymentReferences.some((reference) => normalizePaymentReference(reference) === symbol))
-    : [];
+  const bySymbol = candidates.filter(claims);
   const match = bySymbol[0];
   if (bySymbol.length === 1 && match) return { status: 'resolved', accountId: match.id };
 
@@ -174,5 +182,8 @@ export function variableSymbolFromRaw(rawData: unknown): string | null {
     if (typeof value === 'string' && /\d/.test(value)) return value.trim();
   }
 
-  return null;
+  // The e-mail fallback keeps it only in the text: "TRVALÝ PŘÍK.K ÚHRADĚ, 26158785, VS: 21333802".
+  const merchant = raw.merchant;
+  const inText = typeof merchant === 'string' ? /\bVS:\s*(\d+)/.exec(merchant) : null;
+  return inText?.[1] ?? null;
 }

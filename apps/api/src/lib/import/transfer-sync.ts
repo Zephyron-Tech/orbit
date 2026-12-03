@@ -3,9 +3,7 @@ import { findPassThroughPairs } from '@orbit-api/lib/finance/pass-through';
 import { matchTransfers } from '@orbit-api/lib/finance/transfer-matching';
 
 import {
-  buildOwnAccountIndex,
   counterAccountFromRaw,
-  isInternalTransfer,
   resolveTransferTarget,
   type TransferTarget,
   type TransferTargetAccount,
@@ -33,7 +31,6 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(742022)`;
 
     await releaseOrphanLegs(tx);
-    await flagOwnAccountRows(tx);
 
     const accounts = await loadTargetAccounts(tx);
     const targetOf = (row: { accountId: string; rawData: unknown }): TransferTarget =>
@@ -42,6 +39,7 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
         variableSymbolFromRaw(row.rawData),
         accounts.filter((account) => account.id !== row.accountId),
       );
+    await flagOwnAccountRows(tx, targetOf);
     await releaseMisroutedTransfers(tx, targetOf);
 
     const candidates = await tx.transaction.findMany({
@@ -106,6 +104,7 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
       });
     }));
 
+    await completeOneSidedTransfers(tx);
     const oneSided = await bookOneSidedTransfers(tx, accounts, targetOf);
     await pairPassThroughs(tx);
     await categorizeTransferRows(tx);
@@ -217,33 +216,66 @@ async function releaseOrphanLegs(tx: TransactionClient): Promise<void> {
 
 /**
  * Import flags a transfer only when the counterparty account is already known
- * at that moment. A row imported before the other account got its number, or
- * from a source that sent the number in a field the importer did not read,
- * stays an ordinary expense or income. Re-check every such row against the
- * accounts Orbit knows now. Settled and shared rows are agreements between
- * people and are never touched.
+ * at that moment. A row imported before the other account got its number or
+ * symbol, or from a source that sent them in a field the importer did not
+ * read (the e-mail fallback keeps the symbol only in its text), stays an
+ * ordinary expense or income. Re-check every such row against the accounts
+ * Orbit knows now. Settled and shared rows are agreements between people and
+ * are never touched.
  */
-async function flagOwnAccountRows(tx: TransactionClient): Promise<void> {
-  const accounts = await tx.account.findMany({ select: { id: true, externalId: true, paymentAccount: true } });
-  const indexByAccount = new Map(
-    accounts.map((account) => [account.id, buildOwnAccountIndex(accounts.filter((other) => other.id !== account.id))]),
-  );
+async function flagOwnAccountRows(tx: TransactionClient, targetOf: (row: { accountId: string; rawData: unknown }) => TransferTarget): Promise<void> {
   const rows = await tx.transaction.findMany({
     where: { kind: 'NORMAL', transferId: null, settlementId: null, isShared: false },
     select: { id: true, accountId: true, rawData: true },
   });
-  const flagged = rows
-    .filter((row) => {
-      const own = indexByAccount.get(row.accountId);
-      return own !== undefined && isInternalTransfer(counterAccountFromRaw(row.rawData), own);
-    })
-    .map((row) => row.id);
+  const flagged = rows.filter((row) => targetOf(row).status !== 'none').map((row) => row.id);
   if (flagged.length === 0) return;
 
   const transferCategory = await tx.category.findUnique({ where: { key: 'transfer' }, select: { id: true } });
   await tx.transaction.updateMany({ where: { id: { in: flagged } }, data: { kind: 'PENDING_TRANSFER' } });
   if (transferCategory) {
     await tx.transaction.updateMany({ where: { id: { in: flagged }, categoryId: null }, data: { categoryId: transferCategory.id } });
+  }
+}
+
+/**
+ * A one-sided transfer gets its second leg once the other account's own
+ * record of it arrives: a card payoff confirmed by its symbol, then the card
+ * statement with "PŘIJATÁ SPLÁTKA"; a payment to a hand-kept account that
+ * later starts importing statements. Without this the arriving row would
+ * count as income. Only one row of the opposite amount, a few days on, may
+ * claim it; two would be a guess.
+ */
+async function completeOneSidedTransfers(tx: TransactionClient): Promise<void> {
+  const oneSided = await tx.transfer.findMany({
+    where: { counterpartAccountId: { not: null } },
+    select: { id: true, counterpartAccountId: true, legs: { select: { id: true, date: true, amountCzk: true } } },
+  });
+  const claimed = new Set<string>();
+
+  for (const transfer of oneSided) {
+    const leg = transfer.legs[0];
+    if (transfer.legs.length !== 1 || !leg?.amountCzk || !transfer.counterpartAccountId) continue;
+    const day = 24 * 60 * 60 * 1000;
+    const twins = await tx.transaction.findMany({
+      where: {
+        accountId: transfer.counterpartAccountId,
+        transferId: null,
+        transferDismissedAt: null,
+        settlementId: null,
+        isShared: false,
+        kind: { in: ['NORMAL', 'PENDING_TRANSFER', 'INTERNAL_TRANSFER'] },
+        amountCzk: leg.amountCzk.negated(),
+        date: { gte: new Date(leg.date.getTime() - 2 * day), lte: new Date(leg.date.getTime() + 5 * day) },
+      },
+      select: { id: true },
+    });
+    const twin = twins.filter((row) => !claimed.has(row.id));
+    if (twin.length !== 1 || !twin[0]) continue;
+    claimed.add(twin[0].id);
+
+    await tx.transfer.update({ where: { id: transfer.id }, data: { counterpartAccountId: null, legs: { connect: [{ id: twin[0].id }] } } });
+    await tx.transaction.update({ where: { id: twin[0].id }, data: { kind: 'INTERNAL_TRANSFER' } });
   }
 }
 
