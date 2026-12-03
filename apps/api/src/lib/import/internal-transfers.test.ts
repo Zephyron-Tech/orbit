@@ -115,9 +115,13 @@ describe('resolveTransferTarget', () => {
     expect(resolveTransferTarget('284230042', '123', accounts)).toEqual({ status: 'resolved', accountId: 'savings' });
   });
 
+  it('lets a claimed symbol alone place an e-mail row that has no counterparty', () => {
+    expect(resolveTransferTarget(null, '21333802', accounts)).toEqual({ status: 'resolved', accountId: 'housing' });
+    expect(resolveTransferTarget(null, '3223', accounts)).toEqual({ status: 'none' });
+  });
+
   it('says nothing about a counterparty that is not ours', () => {
     expect(resolveTransferTarget('123456789/0100', '21333802', accounts)).toEqual({ status: 'none' });
-    expect(resolveTransferTarget(null, '21333802', accounts)).toEqual({ status: 'none' });
   });
 });
 
@@ -127,6 +131,7 @@ describe('variableSymbolFromRaw', () => {
     expect(variableSymbolFromRaw({ '@var-sym': '0246065338' })).toBe('0246065338');
     expect(variableSymbolFromRaw({ 'Variabilní Symbol': '' })).toBeNull();
     expect(variableSymbolFromRaw(null)).toBeNull();
+    expect(variableSymbolFromRaw({ merchant: 'TRVALÝ PŘÍK.K ÚHRADĚ, 26158785, VS: 21333802' })).toBe('21333802');
   });
 });
 

@@ -429,6 +429,10 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
   // whole month landed twice. Such a twin is only skipped, never rewritten:
   // the referenced row is the richer record.
   let referencedWindowIndex: ReturnType<typeof indexCandidates> = new Map();
+  // The same index split by merchant, tried first: two payments of one amount
+  // a day apart (10 Kč parking, 10 Kč at another shop) tie on date alone.
+  let referencedByMerchantIndex: ReturnType<typeof indexCandidates> = new Map();
+  const merchantTag = (merchant: string | null): string => normalizeMerchant(merchant).split(' ')[0] ?? '';
   const buildLooseKey = (date: Date, amount: string, currency: string): string =>
     [toBookingDay(date), toMinorUnits(amount), currency.trim().toUpperCase()].join('|');
 
@@ -464,9 +468,12 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
       // A card PDF stores its missing reference as '', not null: another
       // statement's row is no evidence (two equal purchases are real).
       where: { accountId: account.id, parentId: null, AND: [{ externalId: { not: null } }, { externalId: { not: '' } }] },
-      select: { id: true, date: true, amount: true, currency: true },
+      select: { id: true, date: true, amount: true, currency: true, merchant: true },
     });
     referencedWindowIndex = indexCandidates(referenced.map((row) => ({ id: row.id, date: row.date, amount: row.amount.toString(), currency: row.currency })));
+    referencedByMerchantIndex = indexCandidates(
+      referenced.map((row) => ({ id: row.id, date: row.date, amount: row.amount.toString(), currency: `${row.currency}|${merchantTag(row.merchant)}` })),
+    );
   }
 
   const seenInFile = new Set<string>();
@@ -530,7 +537,12 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
         continue;
       }
 
-      const referencedTwin = findWindowMatch(referencedWindowIndex, entry.transaction, claimedForReconcile);
+      const referencedTwin =
+        findWindowMatch(
+          referencedByMerchantIndex,
+          { ...entry.transaction, currency: `${entry.transaction.currency}|${merchantTag(entry.transaction.merchant)}` },
+          claimedForReconcile,
+        ) ?? findWindowMatch(referencedWindowIndex, entry.transaction, claimedForReconcile);
 
       if (referencedTwin) {
         claimedForReconcile.add(referencedTwin);

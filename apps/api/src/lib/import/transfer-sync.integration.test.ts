@@ -269,6 +269,36 @@ describe('matchPendingTransfers on shared collection accounts', () => {
     expect(row.transferId).toBeNull();
   });
 
+  it('places an e-mail row by the symbol in its text', async () => {
+    await prisma.transaction.create({
+      data: {
+        ...leg(ids.main, '-4000', '2026-12-01T00:00:00Z', 'vs-email'),
+        kind: 'NORMAL',
+        source: 'API',
+        merchant: 'TRVALÝ PŘÍK.K ÚHRADĚ, 26158785, VS: 21333802',
+        rawData: { merchant: 'TRVALÝ PŘÍK.K ÚHRADĚ, 26158785, VS: 21333802', counterAccount: null },
+      },
+    });
+
+    await matchPendingTransfers();
+
+    expect((await stateOf('vs-email')).transfer?.counterpartAccountId).toBe(ids.housing);
+  });
+
+  it('gives a one-sided transfer its second leg once the other account records it', async () => {
+    await prisma.transaction.create({ data: payment('vs-later', '-4000', '76788295/2010', '21333802') });
+    await matchPendingTransfers();
+    expect((await stateOf('vs-later')).transfer?.counterpartAccountId).toBe(ids.housing);
+
+    await prisma.transaction.create({ data: { ...leg(ids.housing, '4000', '2026-11-12T00:00:00Z', 'vs-later-in'), kind: 'NORMAL' } });
+    await matchPendingTransfers();
+
+    const row = await stateOf('vs-later');
+    expect(row.transfer?.counterpartAccountId).toBeNull();
+    expect(row.transfer?.legs.map((item) => item.accountId).sort()).toEqual([ids.main, ids.housing].sort());
+    expect((await stateOf('vs-later-in')).kind).toBe('INTERNAL_TRANSFER');
+  });
+
   it('re-routes history when a symbol moves to another account', async () => {
     await prisma.transaction.create({ data: payment('vs-moved', '-4000', '76788295/2010', '21333802') });
     await matchPendingTransfers();
