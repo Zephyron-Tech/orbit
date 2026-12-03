@@ -11,6 +11,7 @@ import { autoCategorize } from './auto-categorize-sync';
 import { buildOwnAccountIndex, isInternalTransfer, isBrokerFunding } from './internal-transfers';
 import { matchPendingTransfers } from './transfer-sync';
 import { resolveCategoryIds, resolveTransactionCategory } from './process-csv';
+import { dropInterestTwins } from './drop-interest-twins';
 import { findWindowMatch, indexCandidates } from './window-match';
 
 /**
@@ -224,6 +225,9 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
 
     fresh.push(entry);
   }
+
+  // Month-end interest already recorded in the other shape (net vs gross and tax).
+  skipped += await dropInterestTwins(account.id, fresh);
 
   const categoryIds = await resolveCategoryIds(parsed);
   const otherAccounts = await prisma.account.findMany({
