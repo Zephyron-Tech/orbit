@@ -128,6 +128,11 @@ model Account {
   annualInterestRate Decimal? @db.Decimal(8, 6)
   /// User-entered withholding tax rate, e.g. 0.15.
   interestTaxRate Decimal? @default(0.15) @db.Decimal(5, 4)
+  /// Hand-kept investment account: cash paid in before Orbit has any record
+  /// of it (deposits older than the first imported movement or transfer).
+  /// Added to the movements Orbit knows, so the result is value minus
+  /// everything ever paid in.
+  openingDeposit Decimal? @db.Decimal(18, 4)
   /// SAVINGS only. Optional target balance, shown as a progress bar and
   /// feeding the once-per-goal SAVINGS_GOAL_REACHED notification.
   savingsGoalAmount Decimal? @db.Decimal(18, 4)

@@ -427,6 +427,8 @@ export interface PortfolioSnapshot {
   balanceCzk: string | null;
   investedValue: string | null;
   unrealizedPnl: string | null;
+  /** MANUAL accounts: cash paid in by the snapshot's date, when Orbit knows the deposits. */
+  netDeposits?: string | null;
   cashBalance: string | null;
   capturedAt: string;
   updatedAt: string;
@@ -437,6 +439,11 @@ export interface PortfolioAccount {
   name: string;
   provider: AccountProvider;
   currency: string;
+  /** LIVE: Trading 212, read from its API. MANUAL: valued by hand from the provider's app. */
+  mode: 'LIVE' | 'MANUAL';
+  /** Cash paid in before Orbit has any record of it. */
+  openingDeposit: string | null;
+  netDeposits: string | null;
 }
 
 export interface PortfolioResponse {
