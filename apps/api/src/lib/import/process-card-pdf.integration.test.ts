@@ -15,13 +15,14 @@ import { prisma } from '@orbit-api/lib/db/prisma';
 import { processCsvImport } from '@orbit-api/lib/import/process-csv';
 
 const STATEMENT_TEXT = readFileSync(join(process.cwd(), 'docs/samples/moneta/credit-card-2026-08.txt'), 'utf8');
+let statementText = STATEMENT_TEXT;
 
 // The fixture is the statement's extracted text; stand in for the PDF reader.
 vi.mock('pdf-parse', () => ({
   PDFParse: class {
     static setWorker(): void {}
     getText(): Promise<{ text: string }> {
-      return Promise.resolve({ text: STATEMENT_TEXT });
+      return Promise.resolve({ text: statementText });
     }
     destroy(): Promise<void> {
       return Promise.resolve();
@@ -39,6 +40,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  statementText = STATEMENT_TEXT;
   await prisma.transaction.deleteMany({ where: { accountId } });
   await prisma.accountSnapshot.deleteMany({ where: { accountId } });
   await prisma.importBatch.deleteMany({ where: { accountId } });
@@ -99,5 +101,28 @@ describe('card PDF after the card CSV', () => {
 
     expect(summary.inserted).toBe(15);
     expect(summary.skipped).toBe(0);
+  });
+
+  it('keeps two identical purchases on the same day as two rows', async () => {
+    const row = '20.08.2026\n19.08.2026\nKAUFLAND CZ 1510 PLZEN BORY CZ - 128,50\n';
+    expect(statementText).toContain(row);
+    statementText = statementText.replace(row, row + row);
+
+    const summary = await processCsvImport({ bytes: PDF_BYTES, filename: 'SCC_1010774842_20260831.pdf', accountId, dryRun: false });
+
+    expect(summary.inserted).toBe(16);
+    expect(await prisma.transaction.count({ where: { accountId, amount: '-128.50' } })).toBe(2);
+  });
+
+  it('adds only the second of two identical purchases when the first is already recorded', async () => {
+    const row = '20.08.2026\n19.08.2026\nKAUFLAND CZ 1510 PLZEN BORY CZ - 128,50\n';
+    statementText = statementText.replace(row, row + row);
+    await prisma.transaction.create({
+      data: { ...csvRow('unused', '2026-08-20', '-128.50', 'KAUFLAND CZ 1510 PLZEN BORY CZ'), idempotencyKey: 'card-pdf-test-earlier', externalId: null, source: 'API' },
+    });
+
+    await processCsvImport({ bytes: PDF_BYTES, filename: 'SCC_1010774842_20260831.pdf', accountId, dryRun: false });
+
+    expect(await prisma.transaction.count({ where: { accountId, amount: '-128.50' } })).toBe(2);
   });
 });

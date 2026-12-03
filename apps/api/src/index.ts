@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 
 import { accounts } from '@orbit-api/routes/accounts';
 import { auth } from '@orbit-api/routes/auth';
+import { calendar } from '@orbit-api/routes/calendar';
 import { cron } from '@orbit-api/routes/cron';
 import { dashboard } from '@orbit-api/routes/dashboard';
 import { fuel } from '@orbit-api/routes/fuel';
@@ -40,6 +41,7 @@ const app = new Hono()
   .route('/transactions', transactions)
   .route('/insurance', insurance)
   .route('/planning', planning)
+  .route('/calendar', calendar)
   .route('/settlement', settlement)
   .route('/net-worth', netWorth)
   .route('/portfolio', portfolio)

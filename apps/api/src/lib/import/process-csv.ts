@@ -332,9 +332,13 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
     }
   }
 
-  const keyed = parsed.transactions.map((transaction) => ({
-    transaction,
-    key: buildIdempotencyKey({
+  // A statement without per-row references (the card PDF) lists two identical
+  // same-day purchases as two rows that hash to one key; the second used to be
+  // dropped as a duplicate of the first. Each repeat within the file gets its
+  // own stable suffix instead, so a re-import still lands on the same keys.
+  const keyOccurrences = new Map<string, number>();
+  const keyed = parsed.transactions.map((transaction) => {
+    const key = buildIdempotencyKey({
       provider: parsed.provider,
       externalId: transaction.externalId,
       accountId: account.id,
@@ -342,8 +346,12 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
       amount: transaction.amount,
       currency: transaction.currency,
       merchant: transaction.merchant,
-    }),
-  }));
+    });
+    if (transaction.externalId?.trim()) return { transaction, key };
+    const occurrence = keyOccurrences.get(key) ?? 0;
+    keyOccurrences.set(key, occurrence + 1);
+    return { transaction, key: occurrence === 0 ? key : `${key}#${occurrence + 1}` };
+  });
 
   const dedupStrategy: DedupStrategy = keyed.every(({ transaction }) =>
     dedupStrategyFor({
@@ -374,16 +382,19 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
   // at all). Only fetched/compared when this file actually has a
   // reference-less row — most imports never need it.
   const hasReferenceLessRow = keyed.some(({ transaction }) => !transaction.externalId?.trim());
-  const existingSignatures = hasReferenceLessRow
-    ? new Set(
-        (
-          await prisma.transaction.findMany({
-            where: { accountId: account.id },
-            select: { date: true, amount: true, currency: true, merchant: true },
-          })
-        ).map((row) => buildAttributeSignature({ date: row.date, amount: row.amount.toString(), currency: row.currency, merchant: row.merchant })),
-      )
-    : null;
+  // Counted, not just present: one existing row covers only the first of two
+  // identical rows in this file.
+  const existingSignatures = new Map<string, string[]>();
+  if (hasReferenceLessRow) {
+    const rows = await prisma.transaction.findMany({
+      where: { accountId: account.id },
+      select: { id: true, date: true, amount: true, currency: true, merchant: true },
+    });
+    for (const row of rows) {
+      const signature = buildAttributeSignature({ date: row.date, amount: row.amount.toString(), currency: row.currency, merchant: row.merchant });
+      existingSignatures.set(signature, [...(existingSignatures.get(signature) ?? []), row.id]);
+    }
+  }
 
   // Cross-format safety net, the other direction — reconciliation: a row
   // that DOES carry a reference (this file is a statement, and the same
@@ -485,16 +496,21 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
   let skipped = 0;
 
   for (const entry of keyed) {
-    const isCrossFormatDuplicate =
-      !entry.transaction.externalId?.trim() &&
-      existingSignatures?.has(
-        buildAttributeSignature({
-          date: entry.transaction.date,
-          amount: entry.transaction.amount,
-          currency: entry.transaction.currency,
-          merchant: entry.transaction.merchant,
-        }),
-      );
+    let isCrossFormatDuplicate = false;
+    if (!entry.transaction.externalId?.trim()) {
+      const signature = buildAttributeSignature({
+        date: entry.transaction.date,
+        amount: entry.transaction.amount,
+        currency: entry.transaction.currency,
+        merchant: entry.transaction.merchant,
+      });
+      // Claimed, so a second identical row in this file is not matched to the same existing row again.
+      const twin = (existingSignatures.get(signature) ?? []).find((id) => !claimedForReconcile.has(id));
+      if (twin) {
+        claimedForReconcile.add(twin);
+        isCrossFormatDuplicate = true;
+      }
+    }
 
     if (existingKeys.has(entry.key) || seenInFile.has(entry.key) || isCrossFormatDuplicate) {
       skipped += 1;
