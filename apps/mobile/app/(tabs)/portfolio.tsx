@@ -5,6 +5,7 @@ import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { LineChart } from '../../components/line-chart';
+import { PortfolioOverview } from '../../components/portfolio-overview';
 import { Pressable } from '../../components/pressable';
 import { ListSkeleton, SkeletonCard } from '../../components/skeleton';
 import { TextField } from '../../components/text-field';
@@ -26,6 +27,8 @@ const CHART_PERIODS: { label: string; cutoff: () => number | null }[] = [
   { label: '1R', cutoff: () => Date.now() - 365 * 24 * 60 * 60 * 1000 },
   { label: 'Vše', cutoff: () => null },
 ];
+
+const OVERVIEW_TAB = 'overview';
 
 type PositionSortKey = 'value' | 'name' | 'pnl';
 
@@ -176,7 +179,9 @@ function positionMatches(position: PortfolioPosition, query: string): boolean {
 }
 
 export default function PortfolioScreen(): React.JSX.Element {
-  const [accountId, setAccountId] = useState<string | null>(null);
+  // The overview is the portfolio's home; an account id opens that account's tab.
+  const [tab, setTab] = useState<string>(OVERVIEW_TAB);
+  const accountId = tab === OVERVIEW_TAB ? null : tab;
   const { data, isPending, isError, error, refetch, isPlaceholderData } = usePortfolio(accountId);
   usePrefetchPortfolioAccounts(data?.accounts.map((account) => account.id) ?? []);
   const refresh = useRefreshPortfolio();
@@ -279,12 +284,15 @@ export default function PortfolioScreen(): React.JSX.Element {
     }
   }
 
-  function selectAccount(id: string): void {
-    if (id === (accountId ?? data?.selectedAccountId)) return;
+  const showOverview = tab === OVERVIEW_TAB && data.summary !== null && data.accounts.length > 1;
+
+  function selectTab(id: string): void {
+    if (id === tab) return;
     haptics.tapLight();
     setValueInput('');
     setPositionQuery('');
-    setAccountId(id);
+    setTab(id);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
   }
 
   const resultTone = result === null || result === 0 ? 'text-ink' : result < 0 ? 'text-critical' : 'text-positive';
@@ -297,25 +305,21 @@ export default function PortfolioScreen(): React.JSX.Element {
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => void handlePullRefresh()} tintColor={colors.accent} />}
     >
       {data.accounts.length > 1 ? (
-        <View className="gap-2">
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-1.5">
-            {data.accounts.map((account) => (
-              <Chip key={account.id} label={account.name} active={account.id === (accountId ?? data.selectedAccountId)} onPress={() => selectAccount(account.id)} />
-            ))}
-          </ScrollView>
-          {data.summary ? (
-            <Text className="text-sm text-ink-muted">
-              Celkem napříč platformami: {formatMoney(data.summary.totalCzk, 'CZK')}
-              {data.summary.totalPnlCzk === null
-                ? ''
-                : ` · zisk / ztráta ${Number(data.summary.totalPnlCzk) > 0 ? '+' : ''}${formatMoney(data.summary.totalPnlCzk, 'CZK')}${data.summary.pnlMissing.length > 0 ? ` (bez ${data.summary.pnlMissing.join(', ')})` : ''}`}
-            </Text>
-          ) : null}
-        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-1.5">
+          {data.summary ? <Chip label="Přehled" active={showOverview} onPress={() => selectTab(OVERVIEW_TAB)} /> : null}
+          {data.accounts.map((account) => (
+            <Chip key={account.id} label={account.name} active={!showOverview && account.id === selectedAccount.id} onPress={() => selectTab(account.id)} />
+          ))}
+        </ScrollView>
       ) : null}
 
-      {/* Keyed by the account shown, so each switch fades the new one in. */}
-      <Animated.View key={selectedAccount.id} entering={FadeIn.duration(220)} className={`gap-4 ${isPlaceholderData ? 'opacity-50' : ''}`}>
+      {showOverview && data.summary ? (
+        <Animated.View key={OVERVIEW_TAB} entering={FadeIn.duration(220)}>
+          <PortfolioOverview summary={data.summary} history={data.history ?? []} onOpen={selectTab} />
+        </Animated.View>
+      ) : (
+        // Keyed by the account shown, so each switch fades the new one in.
+        <Animated.View key={selectedAccount.id} entering={FadeIn.duration(220)} className={`gap-4 ${isPlaceholderData ? 'opacity-50' : ''}`}>
         {parsed && parsed.integrityIssues.length > 0 ? (
           <View className="rounded-lg border border-warning/25 bg-warning-soft p-3">
             <Text className="text-sm text-warning">
@@ -460,6 +464,7 @@ export default function PortfolioScreen(): React.JSX.Element {
           </View>
         ) : null}
       </Animated.View>
+      )}
     </ScrollView>
   );
 }

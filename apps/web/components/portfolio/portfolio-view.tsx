@@ -8,6 +8,7 @@ import { PortfolioChart, type PortfolioPosition } from '@/components/charts/port
 import { PortfolioHistoryChart, type PortfolioHistoryPoint, type PortfolioInstrument } from '@/components/charts/portfolio-history-chart';
 import { RefreshPortfolioButton } from '@/components/charts/refresh-portfolio-button';
 import { ManualValueForm, OpeningDepositEditor } from '@/components/portfolio/manual-account-forms';
+import { PortfolioOverview, type OverviewAccount, type OverviewPoint } from '@/components/portfolio/portfolio-overview';
 import { Metric } from '@/components/ui/metric';
 import { MoneyValue } from '@/components/ui/money-value';
 import { PageHeader, SectionHeader } from '@/components/ui/page-container';
@@ -42,7 +43,12 @@ export interface PortfolioSummaryView {
   totalCzk: number;
   totalPnlCzk: number | null;
   pnlMissing: string[];
+  accounts: OverviewAccount[];
+  history: OverviewPoint[];
 }
+
+/** The tab with every account at once; the default. */
+export const OVERVIEW_TAB = 'overview';
 
 const PERCENT = new Intl.NumberFormat('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const QUANTITY = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 4 });
@@ -56,36 +62,45 @@ function signed(value: number, format: Intl.NumberFormat): string {
 }
 
 /**
- * Every portfolio account, one tab each, all laid out alike: value and result,
- * two supporting figures, history, then how the value gets into Orbit. All
- * accounts arrive with the page, so switching is instant and only the URL is
- * updated; nothing is fetched again.
+ * The overview first, then every portfolio account, one tab each, all laid
+ * out alike: value and result, two supporting figures, history, then how the
+ * value gets into Orbit. All accounts arrive with the page, so switching is
+ * instant and only the URL is updated; nothing is fetched again.
  */
 export function PortfolioView({
   accounts,
-  initialAccountId,
+  initialTab,
   summary,
 }: {
   accounts: PortfolioAccountView[];
-  initialAccountId: string;
+  initialTab: string;
   summary: PortfolioSummaryView | null;
 }): React.JSX.Element {
-  const [selectedId, setSelectedId] = useState(initialAccountId);
-  const selected = accounts.find((account) => account.id === selectedId) ?? accounts[0];
+  const overviewAvailable = summary !== null && accounts.length > 1;
+  const [tab, setTab] = useState(initialTab === OVERVIEW_TAB && !overviewAvailable ? (accounts[0]?.id ?? '') : initialTab);
+  const selected = tab === OVERVIEW_TAB ? null : (accounts.find((account) => account.id === tab) ?? accounts[0] ?? null);
+  const showOverview = overviewAvailable && selected === null;
 
   const select = (id: string): void => {
-    setSelectedId(id);
+    setTab(id);
     const url = new URL(window.location.href);
-    url.searchParams.set('account', id);
+    if (id === OVERVIEW_TAB) url.searchParams.delete('account');
+    else url.searchParams.set('account', id);
     window.history.replaceState(window.history.state, '', url);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const tabs = [...(overviewAvailable ? [{ id: OVERVIEW_TAB, name: 'Přehled' }] : []), ...accounts.map((account) => ({ id: account.id, name: account.name }))];
+  const activeId = showOverview ? OVERVIEW_TAB : selected?.id;
 
   return (
     <>
       <PageHeader
         title="Portfolio"
         description={
-          selected?.latest ? (
+          showOverview ? (
+            `${accounts.length} účtů napříč platformami`
+          ) : selected?.latest ? (
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>
                 {selected.name} · aktualizováno <LocalTimestamp iso={selected.latest.updatedAt} />
@@ -98,44 +113,41 @@ export function PortfolioView({
         }
       />
 
-      {accounts.length > 1 ? (
-        <div className="flex flex-col gap-3">
-          <div role="tablist" aria-label="Investiční účty" className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line bg-surface-subtle p-1">
-            {accounts.map((account) => {
-              const active = account.id === selected?.id;
-              return (
-                <button
-                  key={account.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-controls="portfolio-panel"
-                  onClick={() => select(account.id)}
-                  className={`min-h-9 shrink-0 rounded-lg px-3 py-2 text-xs font-semibold transition-[background-color,color,box-shadow] duration-200 ease-out ${
-                    active ? 'bg-[var(--surface-raised)] text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  {account.name}
-                </button>
-              );
-            })}
-          </div>
-          {summary ? (
-            <p className="text-sm text-ink-muted">
-              Celkem napříč platformami <MoneyValue>{money('CZK').format(summary.totalCzk)}</MoneyValue>
-              {summary.totalPnlCzk === null ? null : (
-                <>
-                  {' · zisk / ztráta '}
-                  <MoneyValue>{signed(summary.totalPnlCzk, money('CZK'))}</MoneyValue>
-                  {summary.pnlMissing.length > 0 ? ` (bez ${summary.pnlMissing.join(', ')})` : ''}
-                </>
-              )}
-            </p>
-          ) : null}
+      {tabs.length > 1 ? (
+        <div role="tablist" aria-label="Portfolio" className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line bg-surface-subtle p-1">
+          {tabs.map((item) => {
+            const active = item.id === activeId;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls="portfolio-panel"
+                onClick={() => select(item.id)}
+                className={`min-h-9 shrink-0 rounded-lg px-3 py-2 text-xs font-semibold transition-[background-color,color,box-shadow] duration-200 ease-out ${
+                  active ? 'bg-[var(--surface-raised)] text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {item.name}
+              </button>
+            );
+          })}
         </div>
       ) : null}
 
-      {selected ? (
+      {showOverview && summary ? (
+        <div id="portfolio-panel" role="tabpanel" key={OVERVIEW_TAB} className="portfolio-panel">
+          <PortfolioOverview
+            accounts={summary.accounts}
+            history={summary.history}
+            totalCzk={summary.totalCzk}
+            totalPnlCzk={summary.totalPnlCzk}
+            pnlMissing={summary.pnlMissing}
+            onOpen={select}
+          />
+        </div>
+      ) : selected ? (
         <div id="portfolio-panel" role="tabpanel" key={selected.id} className="portfolio-panel">
           <AccountPanel account={selected} />
         </div>

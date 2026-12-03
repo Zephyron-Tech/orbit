@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { prisma } from '@orbit-api/lib/db/prisma';
 import { calculateInvestmentResult, type DepositMovement } from '@orbit-api/lib/finance/investment-result';
+import { buildPortfolioHistory } from '@orbit-api/lib/finance/portfolio-overview';
 import { endOfDayUtc } from '@orbit-api/lib/finance/net-worth';
 import { Prisma } from '@orbit-api/lib/generated/prisma/client';
 import { lookupFxRate } from '@orbit-api/lib/providers/fx/rate-lookup';
@@ -71,7 +72,7 @@ export const portfolio = new Hono<AuthEnv>()
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       select: { id: true, name: true, provider: true, currency: true, type: true, openingDeposit: true },
     });
-    if (accounts.length === 0) return c.json({ accounts: [], selectedAccountId: null, summary: null, snapshots: [] });
+    if (accounts.length === 0) return c.json({ accounts: [], selectedAccountId: null, summary: null, history: [], snapshots: [] });
 
     const requested = z.uuid().safeParse(c.req.query('accountId'));
     const latestSnapshot = await prisma.accountSnapshot.findFirst({
@@ -111,6 +112,7 @@ export const portfolio = new Hono<AuthEnv>()
     const summaryAccounts = accounts.map((account, index) => ({
       accountId: account.id,
       name: account.name,
+      mode: account.provider === 'TRADING212' ? ('LIVE' as const) : ('MANUAL' as const),
       valueCzk: latestPerAccount[index]?.balanceCzk?.toString() ?? null,
       asOf: latestPerAccount[index]?.capturedAt.toISOString() ?? null,
       pnlCzk: pnlPerAccount[index]?.toFixed(2) ?? null,
@@ -124,6 +126,21 @@ export const portfolio = new Hono<AuthEnv>()
       pnlMissing: summaryAccounts.filter((account, index) => account.valueCzk !== null && pnlPerAccount[index] === null).map((account) => account.name),
       accounts: summaryAccounts,
     };
+
+    // The whole portfolio over time, for the overview: value and what of it
+    // was paid in. Each snapshot's result is judged as on the account's own tab.
+    const allSnapshots = await prisma.accountSnapshot.findMany({
+      where: { accountId: { in: accounts.map((account) => account.id) } },
+      select: { accountId: true, capturedAt: true, balance: true, balanceCzk: true, unrealizedPnl: true },
+    });
+    const history = buildPortfolioHistory(
+      allSnapshots.map((snapshot) => {
+        const pnl = resultOf(snapshot.accountId, snapshot.balance, snapshot.capturedAt)?.result ?? snapshot.unrealizedPnl;
+        const pnlCzk =
+          pnl === null || snapshot.balanceCzk === null ? null : snapshot.balance.isZero() ? pnl : pnl.times(snapshot.balanceCzk).dividedBy(snapshot.balance);
+        return { accountId: snapshot.accountId, capturedAt: snapshot.capturedAt, valueCzk: snapshot.balanceCzk, pnlCzk };
+      }),
+    );
 
     const now = new Date();
     const base = {
@@ -140,6 +157,7 @@ export const portfolio = new Hono<AuthEnv>()
       })),
       selectedAccountId: selected?.id ?? null,
       summary,
+      history,
     };
     if (!selected) return c.json({ ...base, snapshots: [] });
 
