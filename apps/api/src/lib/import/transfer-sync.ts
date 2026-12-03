@@ -83,6 +83,11 @@ export async function matchPendingTransfers(): Promise<TransferSyncResult> {
                   date: { gte: new Date(leg.date.getTime() - partnerWindowMs), lte: new Date(leg.date.getTime() + partnerWindowMs) },
                   amountCzk: { gte: target.minus(slack), lte: target.plus(slack) },
                   accountId: { not: leg.accountId },
+                  // A card purchase is never the other side of a transfer: money
+                  // leaves a credit card only by being spent. Its payoff
+                  // (positive) still qualifies. Without this a 1 000 Kč Portu
+                  // deposit paired with 1 000 Kč of fuel three days later.
+                  NOT: { account: { type: 'CREDIT' }, amountCzk: { lt: 0 } },
                 };
               }),
             },

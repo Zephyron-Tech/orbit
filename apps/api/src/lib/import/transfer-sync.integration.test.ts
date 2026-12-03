@@ -299,6 +299,26 @@ describe('matchPendingTransfers on shared collection accounts', () => {
     expect((await stateOf('vs-later-in')).kind).toBe('INTERNAL_TRANSFER');
   });
 
+  it('never offers a card purchase as the other side of a deposit', async () => {
+    const card = await prisma.account.create({ data: { name: 'VS test card', type: 'CREDIT', provider: 'MANUAL' } });
+    try {
+      await prisma.transaction.createMany({
+        data: [
+          { ...leg(ids.portfolio, '1000', '2026-11-12T00:00:00Z', 'vs-deposit'), kind: 'PENDING_TRANSFER' as const },
+          { ...leg(card.id, '-1000', '2026-11-15T00:00:00Z', 'vs-fuel'), kind: 'NORMAL' as const, merchant: 'Orlen Litvinov CZ' },
+        ],
+      });
+
+      await matchPendingTransfers();
+
+      expect((await stateOf('vs-deposit')).transferId).toBeNull();
+      expect((await stateOf('vs-fuel')).kind).toBe('NORMAL');
+    } finally {
+      await prisma.transaction.deleteMany({ where: { accountId: card.id } });
+      await prisma.account.delete({ where: { id: card.id } });
+    }
+  });
+
   it('re-routes history when a symbol moves to another account', async () => {
     await prisma.transaction.create({ data: payment('vs-moved', '-4000', '76788295/2010', '21333802') });
     await matchPendingTransfers();
