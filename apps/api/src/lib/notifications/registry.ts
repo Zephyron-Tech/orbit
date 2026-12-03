@@ -9,6 +9,7 @@ import { checkFuelReceiptMissing } from './checks/fuel-receipt-missing';
 import { checkInsuranceRenewal } from './checks/insurance-renewal';
 import { checkPortfolioDigest } from './checks/portfolio-digest';
 import { checkPortfolioMove } from './checks/portfolio-move';
+import { checkRecurringDetected } from './checks/recurring-detected';
 import { checkRecurringExpenseOverdue } from './checks/recurring-expense-overdue';
 import { checkSavingsGoalReached } from './checks/savings-goal-reached';
 import { checkSavingsGrowth, checkSavingsStagnant } from './checks/savings-growth';
@@ -40,4 +41,5 @@ export const NOTIFICATION_REGISTRY: { type: NotificationType; run: (now: Date) =
   { type: NotificationType.SAVINGS_GROWTH, run: checkSavingsGrowth },
   { type: NotificationType.SAVINGS_STAGNANT, run: checkSavingsStagnant },
   { type: NotificationType.SAVINGS_GOAL_REACHED, run: checkSavingsGoalReached },
+  { type: NotificationType.RECURRING_DETECTED, run: checkRecurringDetected },
 ];

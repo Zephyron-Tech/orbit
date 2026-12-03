@@ -10,6 +10,7 @@ import {
   LinkBreakIcon,
   PiggyBankIcon,
   ReceiptIcon,
+  SparkleIcon,
   TagIcon,
   TrendUpIcon,
   WarningCircleIcon,
@@ -46,6 +47,7 @@ export const NOTIFICATION_META: Record<string, { icon: Icon; tone: NotificationT
   CASH_BUFFER_LOW: { icon: PiggyBankIcon, tone: 'danger', href: '/(tabs)/net-worth' },
   CREDIT_UTILIZATION_HIGH: { icon: CreditCardIcon, tone: 'danger', href: '/(tabs)/more/accounts' },
   FUEL_RECEIPT_MISSING: { icon: GasPumpIcon, tone: 'warning', href: '/(tabs)/fuel' },
+  RECURRING_DETECTED: { icon: SparkleIcon, tone: 'accent', href: '/(tabs)/calendar' },
 };
 
 export const DEFAULT_NOTIFICATION_META: { icon: Icon; tone: NotificationTone; href: string | null } = { icon: BellIcon, tone: 'accent', href: null };
