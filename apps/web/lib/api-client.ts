@@ -441,6 +441,11 @@ export async function refreshPortfolioViaApi(): Promise<RefreshPortfolioResult> 
   }
 }
 
+/** Cash paid into a hand-kept account before Orbit has any record of it; null clears it. */
+export function setOpeningDepositViaApi(input: { accountId: string; amount: string | null }): Promise<ApiActionResult> {
+  return toActionResult(() => apiClient().portfolio['opening-deposit'].$post({ json: input }), 'Počáteční vklad se nepodařilo uložit');
+}
+
 export function recordPortfolioValueViaApi(input: { accountId: string; day: string; value: string; deposited?: string }): Promise<ApiActionResult> {
   return toActionResult(() => apiClient().portfolio.value.$post({ json: input }), 'Hodnotu se nepodařilo uložit');
 }

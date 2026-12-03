@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 
 import { prisma } from '@orbit-api/lib/db/prisma';
-import { calculateInvestmentResult } from '@orbit-api/lib/finance/investment-result';
+import { calculateInvestmentResult, type DepositMovement } from '@orbit-api/lib/finance/investment-result';
 import { endOfDayUtc } from '@orbit-api/lib/finance/net-worth';
 import { Prisma } from '@orbit-api/lib/generated/prisma/client';
 import { lookupFxRate } from '@orbit-api/lib/providers/fx/rate-lookup';
@@ -14,13 +14,62 @@ import { getEnv } from '@orbit-api/lib/validation/env';
 import type { AuthEnv } from '@orbit-api/middleware/auth';
 import { requireAuth } from '@orbit-api/middleware/auth';
 
+/** Valued by hand from the provider's app: every portfolio account except Trading 212, which has an API. */
+function isHandKept(account: { provider: string; type: string }): boolean {
+  return account.provider !== 'TRADING212' && (account.type === 'INVESTMENT' || account.provider === 'PORTU');
+}
+
+/**
+ * Cash paid into each hand-kept account, as signed movements (deposit
+ * positive): the opening deposit typed in for the time before Orbit's
+ * records, the account's own imported movements (Portu's CSV deposits; for
+ * any other account only its transfers), and payments booked as one-sided
+ * transfers to it (a pension contribution, the housing reserve's standing
+ * order). An account with none of these is left out: its result is whatever
+ * was typed in with each value, if anything.
+ */
+async function loadDepositMovements(accounts: readonly { id: string; provider: string; currency: string; openingDeposit: Prisma.Decimal | null }[]): Promise<Map<string, DepositMovement[]>> {
+  const ids = accounts.map((account) => account.id);
+  if (ids.length === 0) return new Map();
+
+  const [ownRows, oneSidedLegs] = await Promise.all([
+    prisma.transaction.findMany({
+      where: { accountId: { in: ids }, kind: { not: 'SPLIT_PARENT' } },
+      select: { accountId: true, date: true, amount: true, currency: true, kind: true },
+    }),
+    prisma.transaction.findMany({
+      where: { transfer: { counterpartAccountId: { in: ids } } },
+      select: { date: true, amount: true, amountCzk: true, currency: true, transfer: { select: { counterpartAccountId: true } } },
+    }),
+  ]);
+
+  const byAccount = new Map<string, DepositMovement[]>();
+  for (const account of accounts) {
+    const own = ownRows
+      .filter((row) => row.accountId === account.id && row.currency === account.currency)
+      .filter((row) => account.provider === 'PORTU' || row.kind === 'INTERNAL_TRANSFER' || row.kind === 'PENDING_TRANSFER')
+      .map((row) => ({ date: row.date, amount: row.amount }));
+    const paidIn = oneSidedLegs.flatMap((leg) => {
+      if (leg.transfer?.counterpartAccountId !== account.id) return [];
+      const amount = leg.currency === account.currency ? leg.amount : account.currency === 'CZK' ? leg.amountCzk : null;
+      return amount ? [{ date: leg.date, amount: amount.negated() }] : [];
+    });
+    const opening = account.openingDeposit ? [{ date: new Date(0), amount: account.openingDeposit }] : [];
+    const movements = [...opening, ...own, ...paidIn];
+    if (movements.length > 0) byAccount.set(account.id, movements);
+  }
+  return byAccount;
+}
+
 export const portfolio = new Hono<AuthEnv>()
   .use('*', requireAuth)
   .get('/', async (c) => {
     const accounts = await prisma.account.findMany({
-      where: { type: 'INVESTMENT', isArchived: false },
+      // Portu's housing reserve is a SAVINGS account, but it is a Portu
+      // product valued from the Portu app like the others, so it is kept here.
+      where: { isArchived: false, OR: [{ type: 'INVESTMENT' }, { provider: 'PORTU' }] },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-      select: { id: true, name: true, provider: true, currency: true },
+      select: { id: true, name: true, provider: true, currency: true, type: true, openingDeposit: true },
     });
     if (accounts.length === 0) return c.json({ accounts: [], selectedAccountId: null, summary: null, snapshots: [] });
 
@@ -46,20 +95,14 @@ export const portfolio = new Hono<AuthEnv>()
         }),
       ),
     );
-    // Portu reports no P/L; it is value minus what was paid in, as on its own screen.
-    const portuMovements = await prisma.transaction.findMany({
-      where: { accountId: { in: accounts.filter((account) => account.provider === 'PORTU').map((account) => account.id) }, kind: { not: 'SPLIT_PARENT' } },
-      select: { accountId: true, date: true, amount: true, currency: true },
-    });
+    const depositsByAccount = await loadDepositMovements(accounts.filter((account) => account.provider !== 'TRADING212'));
+    const resultOf = (accountId: string, value: Prisma.Decimal, at: Date) => {
+      const movements = depositsByAccount.get(accountId);
+      return movements ? calculateInvestmentResult(value, movements, at) : null;
+    };
     const pnlCzkOf = (account: (typeof accounts)[number], snapshot: (typeof latestPerAccount)[number]): Prisma.Decimal | null => {
       if (!snapshot?.balanceCzk) return null;
-      const pnl =
-        account.provider === 'PORTU'
-          ? (() => {
-              const movements = portuMovements.filter((row) => row.accountId === account.id && row.currency === account.currency);
-              return movements.length > 0 ? calculateInvestmentResult(snapshot.balance, movements, snapshot.capturedAt).result : null;
-            })()
-          : snapshot.unrealizedPnl;
+      const pnl = resultOf(account.id, snapshot.balance, snapshot.capturedAt)?.result ?? snapshot.unrealizedPnl;
       if (pnl === null) return null;
       // P/L is in the account's currency; convert at the snapshot's own rate.
       return snapshot.balance.isZero() ? pnl : pnl.times(snapshot.balanceCzk).dividedBy(snapshot.balance);
@@ -82,7 +125,22 @@ export const portfolio = new Hono<AuthEnv>()
       accounts: summaryAccounts,
     };
 
-    const base = { accounts, selectedAccountId: selected?.id ?? null, summary };
+    const now = new Date();
+    const base = {
+      accounts: accounts.map((account) => ({
+        id: account.id,
+        name: account.name,
+        provider: account.provider,
+        currency: account.currency,
+        /** LIVE: read from the provider's API. MANUAL: value typed in from the provider's app. */
+        mode: account.provider === 'TRADING212' ? ('LIVE' as const) : ('MANUAL' as const),
+        openingDeposit: account.openingDeposit?.toString() ?? null,
+        /** Everything paid in so far, for a MANUAL account Orbit knows the deposits of. */
+        netDeposits: depositsByAccount.has(account.id) ? (resultOf(account.id, new Prisma.Decimal(0), now)?.netDeposits.toString() ?? null) : null,
+      })),
+      selectedAccountId: selected?.id ?? null,
+      summary,
+    };
     if (!selected) return c.json({ ...base, snapshots: [] });
 
     const snapshots = await prisma.accountSnapshot.findMany({
@@ -93,24 +151,13 @@ export const portfolio = new Hono<AuthEnv>()
     });
     snapshots.reverse();
 
-    // A brokerage without an API has no provider-reported P/L. Judge each
-    // snapshot's value against the cash paid in by then, so a deposit is not
-    // shown as growth. Only meaningful while the account is kept in CZK.
-    // Rows in the account's own currency only, so value and deposits are comparable.
-    const movements =
-      selected.provider === 'PORTU'
-        ? (
-            await prisma.transaction.findMany({
-              where: { accountId: selected.id, kind: { not: 'SPLIT_PARENT' }, currency: selected.currency },
-              select: { date: true, amount: true },
-            })
-          ).map((row) => ({ date: row.date, amount: row.amount }))
-        : [];
-
     return c.json({
       ...base,
       snapshots: snapshots.map((snapshot) => {
-        const derived = movements.length > 0 ? calculateInvestmentResult(snapshot.balance, movements, snapshot.capturedAt) : null;
+        // A hand-kept account has no provider-reported P/L. Each snapshot's
+        // value is judged against the cash paid in by then, so a deposit is
+        // not shown as growth.
+        const derived = resultOf(selected.id, snapshot.balance, snapshot.capturedAt);
 
         return {
           accountName: snapshot.account.name,
@@ -120,12 +167,33 @@ export const portfolio = new Hono<AuthEnv>()
           balanceCzk: snapshot.balanceCzk?.toString() ?? null,
           investedValue: derived ? snapshot.balance.toString() : (snapshot.investedValue?.toString() ?? null),
           unrealizedPnl: derived ? derived.result.toString() : (snapshot.unrealizedPnl?.toString() ?? null),
+          netDeposits: derived?.netDeposits.toString() ?? null,
           cashBalance: snapshot.cashBalance?.toString() ?? null,
           capturedAt: snapshot.capturedAt.toISOString(),
           updatedAt: snapshot.updatedAt.toISOString(),
         };
       }),
     });
+  })
+  .post('/opening-deposit', async (c) => {
+    const parsed = z
+      .object({
+        accountId: z.uuid(),
+        amount: z.string().trim().regex(/^\d{1,14}(?:[.,]\d{1,2})?$/, 'Zadejte částku s nejvýše 2 desetinnými místy').nullable(),
+      })
+      .safeParse(await c.req.json());
+    if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Neplatná data' }, 400);
+
+    const account = await prisma.account.findUnique({ where: { id: parsed.data.accountId }, select: { provider: true, type: true } });
+    if (!account || !isHandKept(account)) {
+      return c.json({ error: 'Počáteční vklad lze zadat jen u ručně vedeného investičního účtu.' }, 400);
+    }
+
+    await prisma.account.update({
+      where: { id: parsed.data.accountId },
+      data: { openingDeposit: parsed.data.amount === null ? null : new Prisma.Decimal(parsed.data.amount.replace(',', '.')) },
+    });
+    return c.json({ ok: true });
   })
   .post('/value', async (c) => {
     const parsed = z
@@ -144,7 +212,7 @@ export const portfolio = new Hono<AuthEnv>()
     if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Neplatná data' }, 400);
 
     const account = await prisma.account.findUnique({ where: { id: parsed.data.accountId } });
-    if (!account || account.type !== 'INVESTMENT' || account.provider === 'TRADING212') {
+    if (!account || !isHandKept(account)) {
       return c.json({ error: 'Hodnotu lze zadat jen u ručně vedeného investičního účtu; Trading 212 se načítá ze synchronizace.' }, 400);
     }
 
@@ -164,10 +232,8 @@ export const portfolio = new Hono<AuthEnv>()
               return null;
             });
 
-    // A hand-kept account has no imported deposits to judge the value against,
-    // so the typed-in total deposited yields the result at entry time. Portu
-    // derives it on read instead (see GET /).
-    // Portu derives its deposits from imported movements; every other hand-kept account is told them.
+    // Older entries carried the total deposited with each value; deposits are
+    // now derived on read (see GET /), but a value typed with one still keeps it.
     const deposited = account.provider !== 'PORTU' && parsed.data.deposited ? new Prisma.Decimal(parsed.data.deposited.replace(',', '.')) : null;
     const resultFields = deposited ? { investedValue: balance, unrealizedPnl: balance.minus(deposited) } : {};
 

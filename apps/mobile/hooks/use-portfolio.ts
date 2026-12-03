@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
 import { apiClient, UnauthorizedError } from '../lib/api-client';
 import type { PortfolioResponse } from '../lib/response-types';
@@ -26,8 +27,36 @@ export function usePortfolio(accountId: string | null) {
     // Switching account keeps the previous one on screen (and the switcher
     // with it) until the new one arrives, instead of swapping to a skeleton.
     placeholderData: keepPreviousData,
-    queryFn: () =>
-      apiClient.portfolio.$get({ query: { accountId: accountId ?? '' } }).then((response) => unwrap<PortfolioResponse>(response, 'Portfolio se nepodařilo načíst')),
+    queryFn: () => fetchPortfolio(accountId),
+  });
+}
+
+function fetchPortfolio(accountId: string | null): Promise<PortfolioResponse> {
+  return apiClient.portfolio.$get({ query: { accountId: accountId ?? '' } }).then((response) => unwrap<PortfolioResponse>(response, 'Portfolio se nepodařilo načíst'));
+}
+
+/** Loads every other account in the background, so switching tabs is instant. */
+export function usePrefetchPortfolioAccounts(accountIds: readonly string[]): void {
+  const queryClient = useQueryClient();
+  const key = accountIds.join(',');
+
+  useEffect(() => {
+    for (const id of key.split(',').filter(Boolean)) {
+      void queryClient.prefetchQuery({ queryKey: [...PORTFOLIO_KEY, id], queryFn: () => fetchPortfolio(id) });
+    }
+  }, [key, queryClient]);
+}
+
+/** Cash paid into a hand-kept account before Orbit has any record of it; null clears it. */
+export function useSetOpeningDeposit() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: { accountId: string; amount: string | null }) =>
+      apiClient.portfolio['opening-deposit'].$post({ json: input }).then((response) => unwrap<{ ok: true }>(response, 'Počáteční vklad se nepodařilo uložit')),
+    onSuccess: async () => {
+      await Promise.all([queryClient.invalidateQueries({ queryKey: PORTFOLIO_KEY }), queryClient.invalidateQueries({ queryKey: ['dashboard'] })]);
+    },
   });
 }
 
