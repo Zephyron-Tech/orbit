@@ -4,7 +4,7 @@ import Link from 'next/link';
 
 import type { PortfolioPosition } from '@/components/charts/portfolio-chart';
 import type { PortfolioHistoryPoint } from '@/components/charts/portfolio-history-chart';
-import { PortfolioView, type PortfolioAccountView } from '@/components/portfolio/portfolio-view';
+import { OVERVIEW_TAB, PortfolioView, type PortfolioAccountView } from '@/components/portfolio/portfolio-view';
 import { PageHeader, PageShell } from '@/components/ui/page-container';
 import { StatusNotice } from '@/components/ui/status';
 import { apiBaseUrl } from '@/lib/api-client';
@@ -27,7 +27,13 @@ interface ApiSnapshot {
 interface ApiPortfolio {
   accounts: { id: string; name: string; provider: string; currency: string; mode: 'LIVE' | 'MANUAL'; openingDeposit: string | null; netDeposits: string | null }[];
   selectedAccountId: string | null;
-  summary: { totalCzk: string; totalPnlCzk: string | null; pnlMissing: string[] } | null;
+  summary: {
+    totalCzk: string;
+    totalPnlCzk: string | null;
+    pnlMissing: string[];
+    accounts: { accountId: string; name: string; mode: 'LIVE' | 'MANUAL'; valueCzk: string | null; pnlCzk: string | null; asOf: string | null }[];
+  } | null;
+  history?: { day: string; valueCzk: string; depositedCzk: string }[];
   snapshots: ApiSnapshot[];
 }
 
@@ -151,8 +157,18 @@ export default async function PortfolioPage({ searchParams }: { searchParams: Pr
     <PageShell>
       <PortfolioView
         accounts={views}
-        initialAccountId={first.selectedAccountId}
-        summary={first.summary ? { totalCzk: Number(first.summary.totalCzk), totalPnlCzk: toNumber(first.summary.totalPnlCzk), pnlMissing: first.summary.pnlMissing } : null}
+        initialTab={params.account && first.accounts.some((account) => account.id === params.account) ? params.account : OVERVIEW_TAB}
+        summary={
+          first.summary
+            ? {
+                totalCzk: Number(first.summary.totalCzk),
+                totalPnlCzk: toNumber(first.summary.totalPnlCzk),
+                pnlMissing: first.summary.pnlMissing,
+                accounts: first.summary.accounts.map((account) => ({ ...account, valueCzk: toNumber(account.valueCzk), pnlCzk: toNumber(account.pnlCzk) })),
+                history: (first.history ?? []).map((point) => ({ day: point.day, valueCzk: Number(point.valueCzk), depositedCzk: Number(point.depositedCzk) })),
+              }
+            : null
+        }
       />
     </PageShell>
   );

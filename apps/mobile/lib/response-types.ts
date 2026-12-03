@@ -450,7 +450,14 @@ export interface PortfolioResponse {
   accounts: PortfolioAccount[];
   selectedAccountId: string | null;
   /** Latest known value of every investment account, summed in CZK. */
-  summary: { totalCzk: string; totalPnlCzk: string | null; pnlMissing: string[]; accounts: { accountId: string; name: string; valueCzk: string | null; asOf: string | null; pnlCzk: string | null }[] } | null;
+  summary: {
+    totalCzk: string;
+    totalPnlCzk: string | null;
+    pnlMissing: string[];
+    accounts: { accountId: string; name: string; mode: 'LIVE' | 'MANUAL'; valueCzk: string | null; asOf: string | null; pnlCzk: string | null }[];
+  } | null;
+  /** The whole portfolio day by day, in CZK: value and what of it was paid in. */
+  history?: { day: string; valueCzk: string; depositedCzk: string }[];
   snapshots: PortfolioSnapshot[];
 }
 
