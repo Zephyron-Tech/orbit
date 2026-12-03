@@ -1,5 +1,6 @@
 import {
   Bank,
+  CalendarDots,
   CarIcon as Car,
   DownloadSimple,
   GasPump,
@@ -24,6 +25,7 @@ export interface NavItem {
 /** Mobile bottom tab bar always shows these 5, in this order, regardless of the sidebar's custom order. */
 export const PRIMARY: NavItem[] = [
   { href: '/dashboard', label: 'Přehled', icon: SquaresFour },
+  { href: '/calendar', label: 'Kalendář', icon: CalendarDots },
   { href: '/transactions', label: 'Transakce', shortLabel: 'Transakce', icon: Receipt },
   { href: '/net-worth', label: 'Čisté jmění', shortLabel: 'Jmění', icon: Wallet },
   { href: '/portfolio', label: 'Portfolio', icon: TrendUp },

@@ -41,5 +41,5 @@ export default function proxy(request: NextRequest): NextResponse {
 
 export const config = {
   // Skip Next.js internals and static assets.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon|brands/).*)'],
 };

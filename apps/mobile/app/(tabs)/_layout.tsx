@@ -1,4 +1,4 @@
-import { GasPumpIcon, ListIcon, SquaresFourIcon, TrendUpIcon, WalletIcon, type Icon } from 'phosphor-react-native';
+import { CalendarDotsIcon, GasPumpIcon, ListIcon, SquaresFourIcon, TrendUpIcon, WalletIcon, type Icon } from 'phosphor-react-native';
 import { Redirect, Tabs } from 'expo-router';
 import { Pressable, type ColorValue, type GestureResponderEvent } from 'react-native';
 
@@ -62,6 +62,7 @@ export default function TabsLayout(): React.JSX.Element {
       }}
     >
       <Tabs.Screen name="dashboard" options={{ title: 'Přehled', tabBarIcon: tabIcon(SquaresFourIcon) }} />
+      <Tabs.Screen name="calendar" options={{ title: 'Kalendář', tabBarIcon: tabIcon(CalendarDotsIcon) }} />
       <Tabs.Screen name="portfolio" options={{ title: 'Portfolio', tabBarIcon: tabIcon(TrendUpIcon) }} />
       <Tabs.Screen name="net-worth" options={{ title: 'Čisté jmění', tabBarIcon: tabIcon(WalletIcon) }} />
       <Tabs.Screen name="fuel" options={{ title: 'Palivo', tabBarIcon: tabIcon(GasPumpIcon) }} />

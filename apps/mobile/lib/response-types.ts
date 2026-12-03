@@ -625,3 +625,31 @@ export interface FuelResponse {
   overview: FuelOverview;
   receipts: FuelReceiptRow[];
 }
+
+export type CalendarKind = 'INCOME' | 'EXPENSE' | 'INVESTMENT' | 'INSURANCE';
+export type CalendarStatus = 'DONE' | 'LATE' | 'DUE' | 'UPCOMING' | 'SCHEDULED';
+export type CalendarIcon = 'home' | 'wifi' | 'bank' | 'person' | 'car' | 'motorcycle' | 'salary' | 'invest' | 'receipt';
+
+/** One recurring payment in a month — mirrors apps/api's `CalendarEvent`. */
+export interface CalendarEvent {
+  id: string;
+  kind: CalendarKind;
+  title: string;
+  subtitle: string | null;
+  brand: string | null;
+  icon: CalendarIcon;
+  /** Day it happened once it did, otherwise the day it is due. */
+  date: string;
+  expectedAmount: string;
+  actualAmount: string | null;
+  actualDate: string | null;
+  status: CalendarStatus;
+  cadence: 'MONTHLY' | 'SEMI_ANNUAL' | 'ANNUAL';
+}
+
+export interface CalendarResponse {
+  month: string;
+  today: string;
+  events: CalendarEvent[];
+  totals: Record<CalendarKind, { expected: string; done: string; count: number; doneCount: number }>;
+}
