@@ -28,6 +28,7 @@ import { recordBalanceCheckpoint, type CheckpointResult } from './checkpoints';
 import { buildOwnAccountIndex, isInternalTransfer, isBrokerFunding, normalizeAccountNumber } from './internal-transfers';
 import { autoCategorize } from './auto-categorize-sync';
 import { matchPendingTransfers } from './transfer-sync';
+import { dropInterestTwins } from './drop-interest-twins';
 import { findWindowMatch, indexCandidates } from './window-match';
 import { buildRecurringMerchantIndex } from './recurring-matching';
 import { learnRecurringExpenseAliases } from './recurring-alias-worker';
@@ -555,6 +556,9 @@ export async function processCsvImport(options: ProcessCsvOptions): Promise<Impo
     seenInFile.add(entry.key);
     fresh.push(entry);
   }
+
+  // Month-end interest already recorded in the other shape (net vs gross and tax).
+  skipped += await dropInterestTwins(account.id, fresh);
 
   const categoryIds = await resolveCategoryIds(parsed.transactions);
   const incomeSourceRules = await prisma.incomeSourceRule.findMany({
