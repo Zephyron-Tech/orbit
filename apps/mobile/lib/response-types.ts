@@ -486,6 +486,10 @@ export interface NotificationPreferences {
   cashBufferLow: boolean;
   creditUtilizationHigh: boolean;
   fuelReceiptMissing: boolean;
+  savingsGrowth: boolean;
+  savingsStagnant: boolean;
+  savingsGoalReached: boolean;
+  recurringDetected: boolean;
 }
 
 export interface NotificationRow {
@@ -652,4 +656,26 @@ export interface CalendarResponse {
   today: string;
   events: CalendarEvent[];
   totals: Record<CalendarKind, { expected: string; done: string; count: number; doneCount: number }>;
+}
+
+export type RecurringSuggestionKind = 'INCOME' | 'EXPENSE' | 'SAVINGS';
+
+/** A payment Orbit saw repeat and asks whether to track (GET /recurring-suggestions). */
+export interface RecurringSuggestion {
+  id: string;
+  kind: RecurringSuggestionKind;
+  label: string;
+  accountName: string;
+  targetAccountName: string | null;
+  amount: string;
+  dueDay: number;
+  categoryId: string | null;
+  brand: string | null;
+  icon: CalendarIcon;
+  occurrences: { id: string; date: string; amount: string }[];
+}
+
+export interface RecurringSuggestionsResponse {
+  suggestions: RecurringSuggestion[];
+  categories: { id: string; name: string }[];
 }

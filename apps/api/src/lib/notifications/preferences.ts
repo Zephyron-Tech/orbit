@@ -32,6 +32,7 @@ export const NotificationPreferencesSchema = z
     savingsGrowth: z.boolean().default(true),
     savingsStagnant: z.boolean().default(true),
     savingsGoalReached: z.boolean().default(true),
+    recurringDetected: z.boolean().default(true),
   })
   .strict();
 
@@ -57,6 +58,7 @@ export const PREFERENCE_KEY_BY_TYPE = {
   SAVINGS_GROWTH: 'savingsGrowth',
   SAVINGS_STAGNANT: 'savingsStagnant',
   SAVINGS_GOAL_REACHED: 'savingsGoalReached',
+  RECURRING_DETECTED: 'recurringDetected',
 } as const satisfies Record<NotificationType, NotificationPreferenceKey>;
 
 export const NotificationPreferencesPatchSchema = NotificationPreferencesSchema.partial();

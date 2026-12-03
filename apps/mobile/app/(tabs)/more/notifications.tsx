@@ -25,6 +25,7 @@ const GROUPS: ToggleGroup[] = [
       { key: 'insuranceRenewal', label: 'Blížící se obnova pojistky' },
       { key: 'dcaOverdue', label: 'DCA plán po termínu' },
       { key: 'recurringExpenseOverdue', label: 'Fixní výdaj po termínu' },
+      { key: 'recurringDetected', label: 'Nová pravidelná platba' },
       { key: 'cashBufferLow', label: 'Nízká rezerva na spořáku' },
       { key: 'creditUtilizationHigh', label: 'Vysoké čerpání kreditky' },
     ],

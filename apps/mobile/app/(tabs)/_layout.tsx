@@ -2,6 +2,7 @@ import { CalendarDotsIcon, GasPumpIcon, ListIcon, SquaresFourIcon, TrendUpIcon, 
 import { Redirect, Tabs } from 'expo-router';
 import { Pressable, type ColorValue, type GestureResponderEvent } from 'react-native';
 
+import { RecurringPrompt } from '../../components/recurring-prompt';
 import { useAuth } from '../../lib/auth-context';
 import { haptics } from '../../lib/haptics';
 import { themeColors, useTheme } from '../../lib/theme';
@@ -47,26 +48,29 @@ export default function TabsLayout(): React.JSX.Element {
   }
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: true,
-        headerTintColor: colors.accent,
-        headerTitleStyle: { fontFamily: 'Geist_600SemiBold' },
-        headerShadowVisible: false,
-        headerStyle: { backgroundColor: colors.surface },
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors['ink-muted'],
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.line },
-        tabBarLabelStyle: { fontFamily: 'Geist_500Medium', fontSize: 10 },
-        tabBarButton,
-      }}
-    >
-      <Tabs.Screen name="dashboard" options={{ title: 'Přehled', tabBarIcon: tabIcon(SquaresFourIcon) }} />
-      <Tabs.Screen name="calendar" options={{ title: 'Kalendář', tabBarIcon: tabIcon(CalendarDotsIcon) }} />
-      <Tabs.Screen name="portfolio" options={{ title: 'Portfolio', tabBarIcon: tabIcon(TrendUpIcon) }} />
-      <Tabs.Screen name="net-worth" options={{ title: 'Čisté jmění', tabBarIcon: tabIcon(WalletIcon) }} />
-      <Tabs.Screen name="fuel" options={{ title: 'Palivo', tabBarIcon: tabIcon(GasPumpIcon) }} />
-      <Tabs.Screen name="more" options={{ title: 'Více', headerShown: false, tabBarIcon: tabIcon(ListIcon) }} />
-    </Tabs>
+    <>
+      <Tabs
+        screenOptions={{
+          headerShown: true,
+          headerTintColor: colors.accent,
+          headerTitleStyle: { fontFamily: 'Geist_600SemiBold' },
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: colors.surface },
+          tabBarActiveTintColor: colors.accent,
+          tabBarInactiveTintColor: colors['ink-muted'],
+          tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.line },
+          tabBarLabelStyle: { fontFamily: 'Geist_500Medium', fontSize: 10 },
+          tabBarButton,
+        }}
+      >
+        <Tabs.Screen name="dashboard" options={{ title: 'Přehled', tabBarIcon: tabIcon(SquaresFourIcon) }} />
+        <Tabs.Screen name="calendar" options={{ title: 'Kalendář', tabBarIcon: tabIcon(CalendarDotsIcon) }} />
+        <Tabs.Screen name="portfolio" options={{ title: 'Portfolio', tabBarIcon: tabIcon(TrendUpIcon) }} />
+        <Tabs.Screen name="net-worth" options={{ title: 'Čisté jmění', tabBarIcon: tabIcon(WalletIcon) }} />
+        <Tabs.Screen name="fuel" options={{ title: 'Palivo', tabBarIcon: tabIcon(GasPumpIcon) }} />
+        <Tabs.Screen name="more" options={{ title: 'Více', headerShown: false, tabBarIcon: tabIcon(ListIcon) }} />
+      </Tabs>
+      <RecurringPrompt />
+    </>
   );
 }

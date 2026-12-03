@@ -146,6 +146,8 @@ model Account {
   dcaSourcePlans RecurringInvestmentPlan[] @relation("DcaSourceAccount")
   dcaBrokerPlans RecurringInvestmentPlan[] @relation("DcaBrokerAccount")
   oneSidedTransfers Transfer[] @relation("TransferCounterpartAccount")
+  recurringSuggestions RecurringSuggestion[] @relation("RecurringSuggestionAccount")
+  recurringSuggestionTargets RecurringSuggestion[] @relation("RecurringSuggestionTarget")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -856,7 +858,7 @@ model User {
   /// single source of truth for the key names) — this column is never read
   /// or written without going through that schema. Defaults to every type
   /// enabled, so existing users opt out rather than silently getting none.
-  notificationPreferences Json @default("{\"insuranceRenewal\":true,\"portfolioDigest\":true,\"dcaOverdue\":true,\"recurringExpenseOverdue\":true,\"unmatchedTransferStuck\":true,\"statementCoverageGap\":true,\"failedImportRow\":true,\"settlementNotClosed\":true,\"dividendReceived\":true,\"uncategorizedPileup\":true,\"bigPortfolioMove\":true,\"cashBufferLow\":true,\"creditUtilizationHigh\":true,\"fuelReceiptMissing\":true}")
+  notificationPreferences Json @default("{\"insuranceRenewal\":true,\"portfolioDigest\":true,\"dcaOverdue\":true,\"recurringExpenseOverdue\":true,\"unmatchedTransferStuck\":true,\"statementCoverageGap\":true,\"failedImportRow\":true,\"settlementNotClosed\":true,\"dividendReceived\":true,\"uncategorizedPileup\":true,\"bigPortfolioMove\":true,\"cashBufferLow\":true,\"creditUtilizationHigh\":true,\"fuelReceiptMissing\":true,\"savingsGrowth\":true,\"savingsStagnant\":true,\"savingsGoalReached\":true,\"recurringDetected\":true}")
 
   invitesSent       Invite[]           @relation("InviteCreatedBy")
   refreshTokens     RefreshToken[]
@@ -885,6 +887,7 @@ enum NotificationType {
   SAVINGS_GROWTH
   SAVINGS_STAGNANT
   SAVINGS_GOAL_REACHED
+  RECURRING_DETECTED
 }
 
 /// One row per push notification actually sent — both the dedupe record that
@@ -980,4 +983,51 @@ model IngestionEvent {
   @@index([importBatchId])
   @@index([provider, status, receivedAt])
   @@index([idempotencyKey])
+}
+
+enum RecurringSuggestionKind {
+  INCOME
+  EXPENSE
+  SAVINGS
+}
+
+enum RecurringSuggestionStatus {
+  PENDING
+  ACCEPTED
+  DISMISSED
+}
+
+/// A payment Orbit saw repeat (same counterparty, similar amount, similar day,
+/// at least two months) and offers to track. Nothing is tracked until a person
+/// accepts; a dismissed series is never offered again.
+model RecurringSuggestion {
+  id          String                    @id @default(uuid())
+  /// kind|account|target|counterparty — one row per series, ever.
+  fingerprint String                    @unique
+  kind        RecurringSuggestionKind
+  status      RecurringSuggestionStatus @default(PENDING)
+
+  accountId       String
+  account         Account  @relation("RecurringSuggestionAccount", fields: [accountId], references: [id], onDelete: Cascade)
+  /// SAVINGS only: where the money goes.
+  targetAccountId String?
+  targetAccount   Account? @relation("RecurringSuggestionTarget", fields: [targetAccountId], references: [id], onDelete: Cascade)
+
+  /// Normalized counterparty, as `learningKey` builds it.
+  merchantKey String
+  label       String
+  /// Typical amount, positive, CZK.
+  amount      Decimal @db.Decimal(18, 4)
+  dueDay      Int
+  categoryId  String?
+  /// [{ id, date, amount }] of the payments the series was seen in, newest first.
+  occurrences Json
+
+  /// Id of the RecurringExpense / IncomeSourceRule / RecurringInvestmentPlan created on accept.
+  createdEntityId String?
+  decidedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status])
 }

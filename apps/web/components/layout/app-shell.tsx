@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { RecurringPrompt } from '@/components/recurring/recurring-prompt';
 import { PrivacyToggle } from '@/components/ui/privacy-toggle';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { apiClient, logoutViaApi } from '@/lib/api-client';
@@ -182,6 +183,8 @@ export function AppShell({ children, userLabel, preferredPeriod }: { children: R
       <div id="main-content" className="lg:pl-64" key={pathname}>
         {children}
       </div>
+
+      <RecurringPrompt />
 
       <nav
         aria-label="Rychlá navigace"

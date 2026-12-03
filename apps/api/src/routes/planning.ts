@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { prisma } from '@orbit-api/lib/db/prisma';
 import { normalizeMerchant } from '@orbit-api/lib/finance/idempotency';
+import { applyIncomeRuleToExisting } from '@orbit-api/lib/finance/recurring-suggestions-service';
 import { Prisma } from '@orbit-api/lib/generated/prisma/client';
 import { learnRecurringExpenseAliases } from '@orbit-api/lib/import/recurring-alias-worker';
 import type { AuthEnv } from '@orbit-api/middleware/auth';
@@ -60,24 +61,6 @@ const incomeSourceRuleSchema = z.object({
 
 type InvestmentPlanInput = z.infer<typeof planSchema>;
 type IncomeSourceRuleInput = z.infer<typeof incomeSourceRuleSchema>;
-
-async function applyIncomeRuleToExisting(rule: { merchantKey: string; accountId: string | null }): Promise<void> {
-  const incomeCategory = await prisma.category.findUnique({ where: { key: 'income' }, select: { id: true } });
-  if (!incomeCategory) return;
-  const rows = await prisma.transaction.findMany({
-    where: {
-      ...(rule.accountId ? { accountId: rule.accountId } : {}),
-      kind: 'NORMAL',
-      amount: { gt: 0 },
-      settlementId: null,
-    },
-    select: { id: true, merchant: true },
-  });
-  const ids = rows.filter((row) => normalizeMerchant(row.merchant) === rule.merchantKey).map((row) => row.id);
-  if (ids.length > 0) {
-    await prisma.transaction.updateMany({ where: { id: { in: ids }, categoryId: null, settlementId: null }, data: { categoryId: incomeCategory.id } });
-  }
-}
 
 async function incomeSourceRuleData(
   input: IncomeSourceRuleInput,

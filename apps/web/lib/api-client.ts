@@ -561,3 +561,53 @@ export async function logoutViaApi(): Promise<void> {
     // Navigating to /signin without a valid cookie has the same net effect.
   }
 }
+
+// ---------------------------------------------------------------------------
+// Recurring suggestions (payments Orbit saw repeat and offers to track)
+// ---------------------------------------------------------------------------
+
+export type RecurringSuggestionKind = 'INCOME' | 'EXPENSE' | 'SAVINGS';
+
+export interface RecurringSuggestion {
+  id: string;
+  kind: RecurringSuggestionKind;
+  label: string;
+  accountName: string;
+  targetAccountName: string | null;
+  amount: string;
+  dueDay: number;
+  categoryId: string | null;
+  brand: string | null;
+  icon: 'home' | 'wifi' | 'bank' | 'person' | 'car' | 'motorcycle' | 'salary' | 'invest' | 'receipt';
+  occurrences: { id: string; date: string; amount: string }[];
+}
+
+export interface RecurringSuggestionsResponse {
+  suggestions: RecurringSuggestion[];
+  categories: { id: string; name: string }[];
+}
+
+export interface AcceptRecurringSuggestionInput {
+  name: string;
+  amount: string;
+  dueDay: number;
+  categoryId: string | null;
+}
+
+export async function loadRecurringSuggestions(): Promise<RecurringSuggestionsResponse | null> {
+  try {
+    const response = await apiClient()['recurring-suggestions'].$get();
+    return response.ok ? ((await response.json()) as RecurringSuggestionsResponse) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function acceptRecurringSuggestionViaApi(id: string, input: AcceptRecurringSuggestionInput): Promise<ApiActionResult> {
+  const requestOptions = { param: { id }, json: input };
+  return toActionResult(() => apiClient()['recurring-suggestions'][':id'].accept.$post(requestOptions), 'Platbu se nepodařilo přidat');
+}
+
+export function dismissRecurringSuggestionViaApi(id: string): Promise<ApiActionResult> {
+  return toActionResult(() => apiClient()['recurring-suggestions'][':id'].dismiss.$post({ param: { id } }), 'Návrh se nepodařilo odmítnout');
+}
