@@ -37,7 +37,7 @@ const planSchema = z
   .object({
     name: z.string().trim().min(1, 'Zadejte název').max(120),
     sourceAccountId: z.uuid().nullable(),
-    brokerAccountId: z.uuid('Vyberte účet Trading 212'),
+    brokerAccountId: z.uuid('Vyberte investiční účet'),
     expectedAmount: decimalString,
     currency: z.string().trim().toUpperCase().length(3, 'Měna musí být tříznakový kód'),
     dueDay: z.number().int().min(1, 'Den splatnosti musí být 1 až 31').max(31, 'Den splatnosti musí být 1 až 31'),
@@ -109,8 +109,10 @@ async function validatePlanAccounts(input: InvestmentPlanInput): Promise<string 
   });
   const broker = accounts.find((account) => account.id === input.brokerAccountId);
 
-  if (!broker || broker.isArchived || broker.type !== 'INVESTMENT' || broker.provider !== 'TRADING212') {
-    return 'Vyberte aktivní investiční účet Trading 212';
+  // Any broker the money is invested at, plus Portu's savings reserve, which is funded the same way.
+  const isBroker = broker && (broker.type === 'INVESTMENT' || (broker.type === 'SAVINGS' && broker.provider === 'PORTU'));
+  if (!broker || broker.isArchived || !isBroker) {
+    return 'Vyberte aktivní investiční účet';
   }
 
   if (input.sourceAccountId) {

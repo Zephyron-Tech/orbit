@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { acceptedSuggestion, isSuggestibleCategory } from './category-suggestions';
+import { acceptedSuggestion, autoAppliesSuggestion, isSuggestibleCategory } from './category-suggestions';
 
 const ids = new Map([
   ['shopping', 'cat-shopping'],
@@ -25,5 +25,13 @@ describe('acceptedSuggestion', () => {
     expect(acceptedSuggestion({ categoryKey: 'income', confidence: 1 }, ids)).toBeNull();
     expect(isSuggestibleCategory('transfer')).toBe(false);
     expect(isSuggestibleCategory('fuel')).toBe(true);
+  });
+});
+
+describe('autoAppliesSuggestion', () => {
+  it('applies a confident answer and leaves a weaker one for a person', () => {
+    expect(autoAppliesSuggestion(0.95)).toBe(true);
+    expect(autoAppliesSuggestion(0.9)).toBe(true);
+    expect(autoAppliesSuggestion(0.8)).toBe(false);
   });
 });

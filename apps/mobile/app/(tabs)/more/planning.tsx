@@ -121,7 +121,7 @@ function InvestmentPlanForm({
   onSubmit: (values: InvestmentPlanInput) => void;
 }): React.JSX.Element {
   const [values, setValues] = useState(initial);
-  const brokers = accounts.filter((account) => account.type === 'INVESTMENT' && account.provider === 'TRADING212');
+  const brokers = accounts.filter((account) => account.type === 'INVESTMENT' || (account.type === 'SAVINGS' && account.provider === 'PORTU'));
   const sources = accounts.filter((account) => account.type !== 'INVESTMENT');
 
   return (
@@ -129,13 +129,13 @@ function InvestmentPlanForm({
       <Field label="Název">
         <TextField value={values.name} onChangeText={(name) => setValues({ ...values, name })} returnKeyType="next" />
       </Field>
-      <Field label="Účet Trading 212 (kam se investuje)">
+      <Field label="Investiční účet (kam se investuje)">
         <ChoiceRow
           options={brokers.map((account) => ({ value: account.id, label: account.name }))}
           value={values.brokerAccountId}
           onChange={(brokerAccountId) => setValues({ ...values, brokerAccountId })}
         />
-        {brokers.length === 0 ? <Text className="text-xs text-critical">Žádný Trading 212 účet — vytvořte ho nejdřív v Účtech.</Text> : null}
+        {brokers.length === 0 ? <Text className="text-xs text-critical">Žádný investiční účet — vytvořte ho nejdřív v Účtech.</Text> : null}
       </Field>
       <Field label="Zdrojový účet (nepovinné)">
         <ChoiceRow
@@ -479,7 +479,7 @@ export default function PlanningScreen(): React.JSX.Element {
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => void handlePullRefresh()} tintColor={colors.accent} />}
     >
       <View className="gap-3 border-b border-line bg-surface p-4">
-        <Text className="font-sans-medium text-sm text-ink-muted">Měsíční cíl výdajů (Kč)</Text>
+        <Text className="font-sans-medium text-sm text-ink-muted">Měsíční cíl fixních výdajů (Kč)</Text>
         <TextField variant="money" value={targetInput} onChangeText={setTargetInput} placeholder="Bez cíle" returnKeyType="done" onSubmitEditing={handleSaveTarget} />
         {saveMessage ? <Text className="text-sm text-positive">{saveMessage}</Text> : null}
         <Button variant="primary" loading={saveSpendingTarget.isPending} onPress={handleSaveTarget}>

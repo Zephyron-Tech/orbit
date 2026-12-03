@@ -1,6 +1,6 @@
 import { prisma } from '@orbit-api/lib/db/prisma';
 import { learningKey } from '@orbit-api/lib/finance/auto-categorize';
-import { acceptedSuggestion, isSuggestibleCategory } from '@orbit-api/lib/finance/category-suggestions';
+import { acceptedSuggestion, autoAppliesSuggestion, isSuggestibleCategory } from '@orbit-api/lib/finance/category-suggestions';
 import { Prisma } from '@orbit-api/lib/generated/prisma/client';
 
 import { counterAccountFromRaw } from './internal-transfers';
@@ -84,6 +84,8 @@ export async function saveSuggestions(items: readonly SuggestionInput[]): Promis
         suggestedCategoryId: categoryId,
         suggestionConfidence: categoryId ? new Prisma.Decimal(Math.min(item.confidence, 1).toFixed(2)) : null,
         suggestionReason: categoryId ? (item.reason?.trim().slice(0, 200) ?? null) : null,
+        // The suggestion fields stay filled, so the row still shows it was the model's call.
+        ...(categoryId && autoAppliesSuggestion(item.confidence) ? { categoryId } : {}),
       },
     });
     if (count > 0 && categoryId) suggested += 1;

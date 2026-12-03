@@ -1,12 +1,19 @@
 /**
  * Rules for the category suggestions the Mac mini's local model sends back
- * (mac-automation `orbit-categorizer`). A suggestion is only ever shown next
- * to an empty category for a person to accept; nothing here writes a
- * category.
+ * (mac-automation `orbit-categorizer`). A confident suggestion is applied as
+ * the category straight away; a weaker one is only shown next to the empty
+ * category for a person to accept.
  */
 
 /** Below this the model is guessing; the row is marked as asked and left alone. */
 export const MIN_SUGGESTION_CONFIDENCE = 0.7;
+
+/** From this confidence on the model's answer becomes the category without a person confirming it. */
+export const AUTO_APPLY_CONFIDENCE = 0.9;
+
+export function autoAppliesSuggestion(confidence: number): boolean {
+  return confidence >= AUTO_APPLY_CONFIDENCE;
+}
 
 /**
  * Categories the model may propose. Income, transfers and one-off events need
