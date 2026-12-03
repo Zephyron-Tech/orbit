@@ -28,6 +28,11 @@ import { findWindowMatch, indexCandidates } from './window-match';
  * could drift apart.
  */
 
+/** The bare notice Moneta sends the moment a card is used, before the posting with the merchant. */
+function isCardNotice(merchant: string | null): boolean {
+  return merchant?.trim().toLowerCase() === 'platba kartou';
+}
+
 export class MonetaSyncError extends Error {
   constructor(
     message: string,
@@ -170,6 +175,23 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
     : null;
   const claimedReferenced = new Set<string>();
 
+  // A card payment or cash withdrawal arrives as two e-mails: "Platba kartou"
+  // when the card is used, then the posting notice with the merchant a few
+  // days later; the bank's own referenced row may follow too. Each later
+  // record of the payment replaces the e-mail row in place (keeping its id, so
+  // a pairing or category made meanwhile survives) instead of adding a second
+  // row. A reference-less notice only replaces the bare "Platba kartou": two
+  // equal purchases a day apart, both with merchants, are both real.
+  const emailRows = await prisma.transaction.findMany({
+    where: { accountId: account.id, source: 'API', externalId: null, settlementId: null, parentId: null },
+    select: { id: true, date: true, amount: true, currency: true, merchant: true },
+  });
+  const toCandidate = (row: (typeof emailRows)[number]) => ({ id: row.id, date: row.date, amount: row.amount.toString(), currency: row.currency });
+  const emailIndex = indexCandidates(emailRows.map(toCandidate));
+  const cardNoticeIndex = indexCandidates(emailRows.filter((row) => isCardNotice(row.merchant)).map(toCandidate));
+  const claimedEmail = new Set<string>();
+  const superseding: { existingId: string; transaction: ParsedTransaction; index: number; key: string }[] = [];
+
   const seenInFile = new Set<string>();
   const fresh: { transaction: ParsedTransaction; index: number; key: string }[] = [];
   let skipped = 0;
@@ -190,6 +212,16 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
     }
 
     seenInFile.add(entry.key);
+
+    const supersedes = isCardNotice(entry.transaction.merchant)
+      ? null
+      : findWindowMatch(entry.transaction.externalId?.trim() ? emailIndex : cardNoticeIndex, entry.transaction, claimedEmail);
+    if (supersedes) {
+      claimedEmail.add(supersedes);
+      superseding.push({ existingId: supersedes, ...entry });
+      continue;
+    }
+
     fresh.push(entry);
   }
 
@@ -225,7 +257,7 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
       dryRun: true,
       rowCount: parsed.length,
       inserted: fresh.length,
-      skipped,
+      skipped: skipped + superseding.length,
       failed: fxFailures.length,
       failures: fxFailures.map((failure) => ({ transactionId: failure.transaction.externalId, reason: failure.reason })),
       checkpoint: null,
@@ -276,6 +308,25 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
       });
     }
 
+    for (const { existingId, transaction, index, key } of superseding) {
+      await tx.transaction.update({
+        where: { id: existingId },
+        data: {
+          idempotencyKey: key,
+          externalId: transaction.externalId,
+          date: transaction.date,
+          merchant: transaction.merchant,
+          description: transaction.description,
+          rawData: (rawByIndex.get(index) ?? {}) as Prisma.InputJsonObject,
+        },
+      });
+      // The bare notice could not be categorized; the merchant now can be.
+      const categoryId = categoryIds.get(resolveTransactionCategory(transaction) ?? '');
+      if (categoryId) {
+        await tx.transaction.updateMany({ where: { id: existingId, categoryId: null }, data: { categoryId } });
+      }
+    }
+
     if (fxFailures.length > 0) {
       await tx.ingestionEvent.createMany({
         data: fxFailures.map((failure) => ({
@@ -295,7 +346,7 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
         status: 'COMPLETED',
         rowCount: parsed.length,
         insertedCount: fresh.length,
-        skippedCount: skipped,
+        skippedCount: skipped + superseding.length,
         failedCount: 0,
         completedAt: new Date(),
       },
@@ -333,7 +384,7 @@ export async function processMonetaSyncTransactions(options: ProcessMonetaSyncOp
     dryRun: false,
     rowCount: parsed.length,
     inserted: fresh.length,
-    skipped,
+    skipped: skipped + superseding.length,
     failed: fxFailures.length,
     failures: fxFailures.map((failure) => ({ transactionId: failure.transaction.externalId, reason: failure.reason })),
     checkpoint,

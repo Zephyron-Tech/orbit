@@ -231,6 +231,60 @@ describe('processMonetaSyncTransactions', () => {
     expect(resend.skipped).toBe(1);
   });
 
+  it('replaces the bare card notice with the posting that follows, keeping the row', async () => {
+    const notice = {
+      transactionId: null,
+      date: '2026-11-28',
+      amount: '-8000.00',
+      currency: 'CZK',
+      merchant: 'Platba kartou',
+      description: null,
+      counterAccount: null,
+      sourceCategory: null,
+    };
+    await processMonetaSyncTransactions({ accountId, transactions: [notice] });
+    const before = await prisma.transaction.findFirstOrThrow({ where: { accountId, amount: -8000 } });
+
+    const posting = await processMonetaSyncTransactions({
+      accountId,
+      transactions: [{ ...notice, date: '2026-12-01', merchant: 'Krumlovska Prachatice CZ, VÝBĚR HOTOVOSTI, VS: 3223' }],
+    });
+
+    expect(posting.inserted).toBe(0);
+    const rows = await prisma.transaction.findMany({ where: { accountId, amount: -8000 } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe(before.id);
+    expect(rows[0]?.merchant).toContain('VÝBĚR HOTOVOSTI');
+    expect(rows[0]?.date.toISOString().slice(0, 10)).toBe('2026-12-01');
+
+    // The bank's referenced row then replaces it as well.
+    const referenced = await processMonetaSyncTransactions({
+      accountId,
+      transactions: [{ ...notice, transactionId: '261201V000000000001', date: '2026-12-01', merchant: 'Krumlovska Prachatice CZ' }],
+    });
+    expect(referenced.inserted).toBe(0);
+    const after = await prisma.transaction.findMany({ where: { accountId, amount: -8000 } });
+    expect(after.map((row) => [row.id, row.externalId])).toEqual([[before.id, '261201V000000000001']]);
+  });
+
+  it('keeps two equal purchases with merchants as two rows', async () => {
+    const row = {
+      transactionId: null,
+      date: '2026-11-10',
+      amount: '-79.00',
+      currency: 'CZK',
+      merchant: 'Pekárna',
+      description: null,
+      counterAccount: null,
+      sourceCategory: null,
+    };
+    await processMonetaSyncTransactions({ accountId, transactions: [row] });
+    const second = await processMonetaSyncTransactions({ accountId, transactions: [{ ...row, date: '2026-11-11', merchant: 'Lékárna' }] });
+
+    expect(second.inserted).toBe(1);
+    expect(await prisma.transaction.count({ where: { accountId, amount: -79 } })).toBe(2);
+  });
+
   it('refuses a non-Moneta account', async () => {
     const other = await prisma.account.create({ data: { name: 'T212 test', type: 'INVESTMENT', provider: 'TRADING212' } });
 
